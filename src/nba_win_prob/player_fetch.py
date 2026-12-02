@@ -19,11 +19,8 @@ def to_player_games(raw: pd.DataFrame, season: str) -> pd.DataFrame:
     })
 
 
-def fetch_player_games(season: str, cache_dir: Path) -> pd.DataFrame:
-    """Player game logs for one season. Reads the cache if it exists, otherwise downloads it."""
-    cache_file = cache_dir / f"players_{season}.csv"
-    if cache_file.exists():
-        return pd.read_csv(cache_file, dtype={"game_id": str})
+def download_player_games(season: str) -> pd.DataFrame:
+    """Player game logs for one season, downloaded now and never cached."""
     raw = leaguegamelog.LeagueGameLog(
         season=season,
         season_type_all_star="Regular Season",
@@ -31,7 +28,15 @@ def fetch_player_games(season: str, cache_dir: Path) -> pd.DataFrame:
         timeout=60,
     ).get_data_frames()[0]
     time.sleep(1)  # be polite to the NBA API between requests
-    df = to_player_games(raw, season=season)
+    return to_player_games(raw, season=season)
+
+
+def fetch_player_games(season: str, cache_dir: Path) -> pd.DataFrame:
+    """Player game logs for a finished season. Reads the cache if it exists, otherwise downloads and saves it."""
+    cache_file = cache_dir / f"players_{season}.csv"
+    if cache_file.exists():
+        return pd.read_csv(cache_file, dtype={"game_id": str})
+    df = download_player_games(season)
     cache_dir.mkdir(parents=True, exist_ok=True)
     df.to_csv(cache_file, index=False)
     return df
