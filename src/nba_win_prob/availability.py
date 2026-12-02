@@ -1,3 +1,7 @@
+import pandas as pd
+
+from nba_win_prob.player_value import expected_minutes_before, player_values_before
+
 TEAM_MINUTES_PER_GAME = 240  # 5 players on the floor x 48 minutes
 
 
@@ -31,3 +35,18 @@ def team_available_strength(
         if player_id not in out and player_id in values
     ]
     return team_strength(players, replacement_value)
+
+
+def team_strength_before(
+    player_games: pd.DataFrame,
+    team_id: int,
+    date: str,
+    out: set[int],
+    replacement_value: float,
+    last_n: int = 10,
+) -> float:
+    """Available strength of one team on a date, using only that team's earlier games."""
+    team_games = player_games[player_games["team_id"] == team_id]
+    values = player_values_before(team_games, date)
+    expected = expected_minutes_before(team_games, date, last_n=last_n)
+    return team_available_strength(expected, values, out, replacement_value)
