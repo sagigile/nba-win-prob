@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>תחזיות NBA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;700&family=Frank+Ruhl+Libre:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #14161b; --ink: #ece7dc; --muted: #8d93a0; --line: #282c35;
+  --home: #e9b44c; --away: #3b4150; --hit: #8fd1a3; --miss: #e07a68;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font-family: "Assistant", "Segoe UI", sans-serif; font-size: 16px; line-height: 1.6; }
+.page { max-width: 880px; margin: 0 auto; padding: 64px 24px 72px; }
+h1, h2, h3.day { font-family: "Frank Ruhl Libre", Georgia, serif; font-weight: 700; margin: 0; }
+h1 { font-size: 48px; line-height: 1.1; }
+header p { margin: 10px 0 0; color: var(--muted); }
+section { margin-top: 64px; }
+h2 { font-size: 28px; font-weight: 500; margin-bottom: 20px; }
+h3.day { font-size: 17px; font-weight: 500; color: var(--muted); margin: 32px 0 4px; }
+.game { display: grid; grid-template-columns: 130px 1fr 130px; align-items: center;
+  gap: 20px; padding: 18px 0; border-top: 1px solid var(--line); }
+.side { display: flex; align-items: baseline; gap: 12px; }
+.side.home { justify-content: flex-end; }
+.side.away { justify-content: flex-start; }
+.team { font-weight: 700; font-size: 20px; letter-spacing: 0.02em; }
+.pct { font-variant-numeric: tabular-nums; font-size: 15px; color: var(--muted); }
+.side.home .pct { color: var(--home); font-weight: 700; }
+.bar { height: 6px; background: var(--away); position: relative; overflow: hidden; }
+.bar span { position: absolute; inset: 0 0 0 auto; width: var(--w); background: var(--home); }
+.stats { display: flex; gap: 48px; flex-wrap: wrap; margin: 0 0 32px; }
+.stat b { display: block; font-family: "Frank Ruhl Libre", serif; font-size: 44px; font-weight: 500;
+  line-height: 1.1; font-variant-numeric: tabular-nums; }
+.stat span { color: var(--muted); font-size: 14px; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th { font-weight: 400; color: var(--muted); text-align: start; padding: 8px 0; border-bottom: 1px solid var(--line); }
+td { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.num { font-variant-numeric: tabular-nums; text-align: start; }
+.hit, .miss { font-weight: 700; text-align: center; }
+.hit { color: var(--hit); }
+.miss { color: var(--miss); }
+.empty { color: var(--muted); }
+footer { margin-top: 72px; color: var(--muted); font-size: 13px; }
+@media (max-width: 560px) {
+  h1 { font-size: 38px; }
+  .game { grid-template-columns: 72px 1fr 72px; gap: 12px; }
+  .team { font-size: 17px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bar span { animation: grow 1s cubic-bezier(0.2, 0.7, 0.2, 1) both; transform-origin: right; }
+  @keyframes grow { from { transform: scaleX(0); } }
+}
+</style>
+</head>
+<body>
+<main class="page">
+  <header>
+    <h1>תחזיות NBA</h1>
+    <p>הסתברות לניצחון הקבוצה הביתית, נשמרה לפני המשחק.</p>
+  </header>
+
+  <section>
+    <h2>משחקים קרובים</h2>
+    <h3 class="day">2026-12-02</h3>
+      <div class="game">
+        <div class="side home">
+          <span class="team">DET</span>
+          <span class="pct">44%</span>
+        </div>
+        <div class="bar" role="img" aria-label="DET 44%, MEM 56%">
+          <span style="--w:44%"></span>
+        </div>
+        <div class="side away">
+          <span class="pct">56%</span>
+          <span class="team">MEM</span>
+        </div>
+      </div>
+      <div class="game">
+        <div class="side home">
+          <span class="team">PHI</span>
+          <span class="pct">54%</span>
+        </div>
+        <div class="bar" role="img" aria-label="PHI 54%, DEN 46%">
+          <span style="--w:54%"></span>
+        </div>
+        <div class="side away">
+          <span class="pct">46%</span>
+          <span class="team">DEN</span>
+        </div>
+      </div>
+      <div class="game">
+        <div class="side home">
+          <span class="team">BOS</span>
+          <span class="pct">79%</span>
+        </div>
+        <div class="bar" role="img" aria-label="BOS 79%, CHA 21%">
+          <span style="--w:79%"></span>
+        </div>
+        <div class="side away">
+          <span class="pct">21%</span>
+          <span class="team">CHA</span>
+        </div>
+      </div>
+      <div class="game">
+        <div class="side home">
+          <span class="team">DAL</span>
+          <span class="pct">40%</span>
+        </div>
+        <div class="bar" role="img" aria-label="DAL 40%, ORL 60%">
+          <span style="--w:40%"></span>
+        </div>
+        <div class="side away">
+          <span class="pct">60%</span>
+          <span class="team">ORL</span>
+        </div>
+      </div>
+      <div class="game">
+        <div class="side home">
+          <span class="team">MIL</span>
+          <span class="pct">41%</span>
+        </div>
+        <div class="bar" role="img" aria-label="MIL 41%, NYK 59%">
+          <span style="--w:41%"></span>
+        </div>
+        <div class="side away">
+          <span class="pct">59%</span>
+          <span class="team">NYK</span>
+        </div>
+      </div>
+      <div class="game">
+        <div class="side home">
+          <span class="team">NOP</span>
+          <span class="pct">35%</span>
+        </div>
+        <div class="bar" role="img" aria-label="NOP 35%, LAL 65%">
+          <span style="--w:35%"></span>
+        </div>
+        <div class="side away">
+          <span class="pct">65%</span>
+          <span class="team">LAL</span>
+        </div>
+      </div>
+      <div class="game">
+        <div class="side home">
+          <span class="team">OKC</span>
+          <span class="pct">72%</span>
+        </div>
+        <div class="bar" role="img" aria-label="OKC 72%, BKN 28%">
+          <span style="--w:72%"></span>
+        </div>
+        <div class="side away">
+          <span class="pct">28%</span>
+          <span class="team">BKN</span>
+        </div>
+      </div>
+      <div class="game">
+        <div class="side home">
+          <span class="team">PHX</span>
+          <span class="pct">73%</span>
+        </div>
+        <div class="bar" role="img" aria-label="PHX 73%, SAC 27%">
+          <span style="--w:73%"></span>
+        </div>
+        <div class="side away">
+          <span class="pct">27%</span>
+          <span class="team">SAC</span>
+        </div>
+      </div>
+      <div class="game">
+        <div class="side home">
+          <span class="team">LAC</span>
+          <span class="pct">31%</span>
+        </div>
+        <div class="bar" role="img" aria-label="LAC 31%, MIN 69%">
+          <span style="--w:31%"></span>
+        </div>
+        <div class="side away">
+          <span class="pct">69%</span>
+          <span class="team">MIN</span>
+        </div>
+      </div>
+      <div class="game">
+        <div class="side home">
+          <span class="team">ATL</span>
+          <span class="pct">71%</span>
+        </div>
+        <div class="bar" role="img" aria-label="ATL 71%, IND 29%">
+          <span style="--w:71%"></span>
+        </div>
+        <div class="side away">
+          <span class="pct">29%</span>
+          <span class="team">IND</span>
+        </div>
+      </div>
+      <div class="game">
+        <div class="side home">
+          <span class="team">SAS</span>
+          <span class="pct">76%</span>
+        </div>
+        <div class="bar" role="img" aria-label="SAS 76%, TOR 24%">
+          <span style="--w:76%"></span>
+        </div>
+        <div class="side away">
+          <span class="pct">24%</span>
+          <span class="team">TOR</span>
+        </div>
+      </div>
+  </section>
+
+  <section>
+    <h2>מה קרה בפועל</h2>
+    <div class="stats">
+      <div class="stat"><b>—</b><span>דיוק</span></div>
+      <div class="stat"><b>—</b><span>Log loss, ניחוש 50/50 נותן 0.693</span></div>
+      <div class="stat"><b>0</b><span>משחקים שנבדקו</span></div>
+    </div>
+    <p class="empty">עוד אין משחקים שהסתיימו. התוצאות יופיעו כאן אחרי המשחקים.</p>
+  </section>
+
+  <footer>עודכן 2026-12-02 13:40</footer>
+</main>
+</body>
+</html>

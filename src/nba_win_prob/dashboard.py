@@ -1,0 +1,198 @@
+import html
+from datetime import datetime
+from pathlib import Path
+
+import pandas as pd
+
+from nba_win_prob.metrics import accuracy, brier, log_loss
+from nba_win_prob.predict import OUT_FILE
+
+ROOT = Path(__file__).resolve().parents[2]
+DASHBOARD_FILE = ROOT / "outputs" / "dashboard.html"
+
+CSS = """
+:root {
+  color-scheme: dark;
+  --bg: #14161b; --ink: #ece7dc; --muted: #8d93a0; --line: #282c35;
+  --home: #e9b44c; --away: #3b4150; --hit: #8fd1a3; --miss: #e07a68;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font-family: "Assistant", "Segoe UI", sans-serif; font-size: 16px; line-height: 1.6; }
+.page { max-width: 880px; margin: 0 auto; padding: 64px 24px 72px; }
+h1, h2, h3.day { font-family: "Frank Ruhl Libre", Georgia, serif; font-weight: 700; margin: 0; }
+h1 { font-size: 48px; line-height: 1.1; }
+header p { margin: 10px 0 0; color: var(--muted); }
+section { margin-top: 64px; }
+h2 { font-size: 28px; font-weight: 500; margin-bottom: 20px; }
+h3.day { font-size: 17px; font-weight: 500; color: var(--muted); margin: 32px 0 4px; }
+.game { display: grid; grid-template-columns: 130px 1fr 130px; align-items: center;
+  gap: 20px; padding: 18px 0; border-top: 1px solid var(--line); }
+.side { display: flex; align-items: baseline; gap: 12px; }
+.side.home { justify-content: flex-end; }
+.side.away { justify-content: flex-start; }
+.team { font-weight: 700; font-size: 20px; letter-spacing: 0.02em; }
+.pct { font-variant-numeric: tabular-nums; font-size: 15px; color: var(--muted); }
+.side.home .pct { color: var(--home); font-weight: 700; }
+.bar { height: 6px; background: var(--away); position: relative; overflow: hidden; }
+.bar span { position: absolute; inset: 0 0 0 auto; width: var(--w); background: var(--home); }
+.stats { display: flex; gap: 48px; flex-wrap: wrap; margin: 0 0 32px; }
+.stat b { display: block; font-family: "Frank Ruhl Libre", serif; font-size: 44px; font-weight: 500;
+  line-height: 1.1; font-variant-numeric: tabular-nums; }
+.stat span { color: var(--muted); font-size: 14px; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th { font-weight: 400; color: var(--muted); text-align: start; padding: 8px 0; border-bottom: 1px solid var(--line); }
+td { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.num { font-variant-numeric: tabular-nums; text-align: start; }
+.hit, .miss { font-weight: 700; text-align: center; }
+.hit { color: var(--hit); }
+.miss { color: var(--miss); }
+.empty { color: var(--muted); }
+footer { margin-top: 72px; color: var(--muted); font-size: 13px; }
+@media (max-width: 560px) {
+  h1 { font-size: 38px; }
+  .game { grid-template-columns: 72px 1fr 72px; gap: 12px; }
+  .team { font-size: 17px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bar span { animation: grow 1s cubic-bezier(0.2, 0.7, 0.2, 1) both; transform-origin: right; }
+  @keyframes grow { from { transform: scaleX(0); } }
+}
+"""
+
+
+def summarize(preds: pd.DataFrame) -> dict:
+    done = preds[preds["actual_home_win"].notna()]
+    if done.empty:
+        return {"n": 0, "accuracy": None, "log_loss": None, "brier": None}
+    y = done["actual_home_win"].astype(int).to_numpy()
+    p = done["home_win_prob"].to_numpy()
+    return {
+        "n": len(done),
+        "accuracy": accuracy(y, (p >= 0.5).astype(int)),
+        "log_loss": log_loss(y, p),
+        "brier": brier(y, p),
+    }
+
+
+def _e(value) -> str:
+    return html.escape(str(value))
+
+
+def _upcoming_html(upcoming: pd.DataFrame) -> str:
+    if upcoming.empty:
+        return '<p class="empty">אין משחקים מתוכננים. הרץ את התחזית לפני המשחקים.</p>'
+    parts = []
+    for day, games in upcoming.groupby("game_date", sort=True):
+        rows = []
+        for g in games.itertuples():
+            home_pct = round(float(g.home_win_prob) * 100)
+            away_pct = 100 - home_pct
+            rows.append(f"""
+      <div class="game">
+        <div class="side home">
+          <span class="team">{_e(g.home_team)}</span>
+          <span class="pct">{home_pct}%</span>
+        </div>
+        <div class="bar" role="img" aria-label="{_e(g.home_team)} {home_pct}%, {_e(g.away_team)} {away_pct}%">
+          <span style="--w:{home_pct}%"></span>
+        </div>
+        <div class="side away">
+          <span class="pct">{away_pct}%</span>
+          <span class="team">{_e(g.away_team)}</span>
+        </div>
+      </div>""")
+        parts.append(f'<h3 class="day">{_e(day)}</h3>' + "".join(rows))
+    return "".join(parts)
+
+
+def _stats_html(s: dict) -> str:
+    acc = "—" if s["n"] == 0 else f"{s['accuracy'] * 100:.1f}%"
+    log = "—" if s["n"] == 0 else f"{s['log_loss']:.3f}"
+    return f"""<div class="stats">
+      <div class="stat"><b>{acc}</b><span>דיוק</span></div>
+      <div class="stat"><b>{log}</b><span>Log loss, ניחוש 50/50 נותן 0.693</span></div>
+      <div class="stat"><b>{s['n']}</b><span>משחקים שנבדקו</span></div>
+    </div>"""
+
+
+def _track_html(done: pd.DataFrame) -> str:
+    if done.empty:
+        return '<p class="empty">עוד אין משחקים שהסתיימו. התוצאות יופיעו כאן אחרי המשחקים.</p>'
+    rows = []
+    for g in done.sort_values(["game_date", "game_id"], ascending=False).itertuples():
+        p = float(g.home_win_prob)
+        home_won = int(g.actual_home_win) == 1
+        hit = (p >= 0.5) == home_won
+        winner = "בית" if home_won else "חוץ"
+        mark = "✓" if hit else "✕"
+        label = "נכון" if hit else "שגוי"
+        cls = "hit" if hit else "miss"
+        rows.append(f"""
+        <tr>
+          <td>{_e(g.game_date)}</td>
+          <td>{_e(g.away_team)} @ {_e(g.home_team)}</td>
+          <td class="num">{round(p * 100)}%</td>
+          <td>{winner}</td>
+          <td class="{cls}" aria-label="{label}">{mark}</td>
+        </tr>""")
+    return f"""<table>
+      <thead><tr><th>תאריך</th><th>משחק</th><th class="num">תחזית לבית</th><th>ניצח</th><th></th></tr></thead>
+      <tbody>{"".join(rows)}</tbody>
+    </table>"""
+
+
+def render_dashboard(preds: pd.DataFrame, generated_at: str) -> str:
+    upcoming = preds[preds["actual_home_win"].isna()]
+    done = preds[preds["actual_home_win"].notna()]
+    return f"""<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>תחזיות NBA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;700&family=Frank+Ruhl+Libre:wght@500;700&display=swap" rel="stylesheet">
+<style>{CSS}</style>
+</head>
+<body>
+<main class="page">
+  <header>
+    <h1>תחזיות NBA</h1>
+    <p>הסתברות לניצחון הקבוצה הביתית, נשמרה לפני המשחק.</p>
+  </header>
+
+  <section>
+    <h2>משחקים קרובים</h2>
+    {_upcoming_html(upcoming)}
+  </section>
+
+  <section>
+    <h2>מה קרה בפועל</h2>
+    {_stats_html(summarize(preds))}
+    {_track_html(done)}
+  </section>
+
+  <footer>עודכן {_e(generated_at)}</footer>
+</main>
+</body>
+</html>"""
+
+
+def write_dashboard(preds: pd.DataFrame, path: Path = DASHBOARD_FILE, generated_at: str = "") -> Path:
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(render_dashboard(preds, generated_at), encoding="utf-8")
+    return path
+
+
+def main():
+    if not OUT_FILE.exists():
+        print("no predictions yet")
+        return
+    preds = pd.read_csv(OUT_FILE, dtype={"game_id": str})
+    path = write_dashboard(preds, generated_at=datetime.now().strftime("%Y-%m-%d %H:%M"))
+    print(f"dashboard written to {path}")
+
+
+if __name__ == "__main__":
+    main()
