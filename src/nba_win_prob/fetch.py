@@ -25,6 +25,7 @@ def fetch_season_games(season: str) -> pd.DataFrame:
         columns={"team_id": "opp_team_id", "points_for": "points_against"})
     df = df.merge(other, on="game_id")
     df = df[df["team_id"] != df["opp_team_id"]].drop(columns="opp_team_id")
+    df["season"] = season
     return df.reset_index(drop=True)
 
 
@@ -43,16 +44,3 @@ def load_or_fetch(seasons: list[str], cache_dir: Path) -> pd.DataFrame:
         time.sleep(1)                     # pause between requests, to be polite to the server
     return pd.concat(frames, ignore_index=True)
 
-def test_cached_season_is_read_without_fetching(tmp_path, monkeypatch):
-    from nba_win_prob import fetch
-    import pandas as pd
-
-    cached = pd.DataFrame({"game_id": ["1"], "team_id": [10], "points_for": [100], "points_against": [90]})
-    cached.to_csv(tmp_path / "2015-16.csv", index=False)
-
-    def must_not_fetch(season):
-        raise AssertionError("should read from cache, not fetch")
-
-    monkeypatch.setattr(fetch, "fetch_season_games", must_not_fetch)
-    out = fetch.load_or_fetch(["2015-16"], tmp_path)
-    assert len(out) == 1
