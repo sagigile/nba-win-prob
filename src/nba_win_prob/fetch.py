@@ -36,7 +36,7 @@ def load_or_fetch(seasons: list[str], cache_dir: Path) -> pd.DataFrame:
     for season in seasons:
         path = cache_dir / f"{season}.csv"
         if path.exists():
-            frames.append(pd.read_csv(path))
+            frames.append(pd.read_csv(path, dtype={"game_id": str}))
             continue
         df = fetch_season_games(season)   # if this raises, nothing is written below
         df.to_csv(path, index=False)      # written only after a full, successful download
