@@ -1,18 +1,34 @@
 import io
 import re
 from datetime import datetime
+from pathlib import Path
 
 import pandas as pd
 from pypdf import PdfReader
 
 INDEX_URL = "https://www.nba.com/players/injury-report"
+TEAMS = [
+    "Atlanta Hawks", "Boston Celtics", "Brooklyn Nets", "Charlotte Hornets", "Chicago Bulls",
+    "Cleveland Cavaliers", "Dallas Mavericks", "Denver Nuggets", "Detroit Pistons",
+    "Golden State Warriors", "Houston Rockets", "Indiana Pacers", "LA Clippers",
+    "Los Angeles Lakers", "Memphis Grizzlies", "Miami Heat", "Milwaukee Bucks",
+    "Minnesota Timberwolves", "New Orleans Pelicans", "New York Knicks",
+    "Oklahoma City Thunder", "Orlando Magic", "Philadelphia 76ers", "Phoenix Suns",
+    "Portland Trail Blazers", "Sacramento Kings", "San Antonio Spurs", "Toronto Raptors",
+    "Utah Jazz", "Washington Wizards",
+]
 STATUSES = "Out|Questionable|Doubtful|Probable|Available"
 PLAYER = re.compile(
     rf"(?P<last>[A-Za-z'.\-]+)(?P<suffix> (?:II|III|IV|Jr\.|Sr\.))?, "
     rf"(?P<first>[A-Za-z'.\-]+) (?P<status>{STATUSES})\b"
 )
+TEAM_NAMES = "|".join(re.escape(team) for team in TEAMS)
+TEAM = re.compile(TEAM_NAMES)
+NOT_SUBMITTED = re.compile(rf"({TEAM_NAMES})\s+NOT YET SUBMITTED")
+NOISE = re.compile(r"NOT YET SUBMITTED")
 REPORT_URL = re.compile(r"https://ak-static\.cms\.nba\.com/referee/injury/Injury-Report_[\w\-]+\.pdf")
 REPORT_TIME = re.compile(r"Injury-Report_(\d{4}-\d{2}-\d{2})_(\d{1,2})(?:_(\d{2}))?(AM|PM)")
+NOT_SUBMITTED_STATUS = "NOT YET SUBMITTED"
 
 
 def pdf_text(data: bytes) -> str:
@@ -21,17 +37,30 @@ def pdf_text(data: bytes) -> str:
     return "\n".join(page.extract_text() or "" for page in reader.pages)
 
 
-def parse_injury_lines(text: str) -> list[dict]:
-    """Player rows from an injury report's text, read as one stream of words."""
+def teams_not_submitted(text: str) -> set[str]:
+    """Teams whose player list is marked NOT YET SUBMITTED in this report."""
     flat = " ".join(text.split())
+    return {m.group(1) for m in NOT_SUBMITTED.finditer(flat)}
+
+
+def parse_injury_lines(text: str) -> list[dict]:
+    """Player rows from an injury report's text: player, team, status, reason."""
+    flat = " ".join(text.split())
+    team_starts = [(m.start(), m.group()) for m in TEAM.finditer(flat)]
     matches = list(PLAYER.finditer(flat))
     rows = []
     for i, match in enumerate(matches):
+        team = None
+        for start, name in team_starts:
+            if start < match.start():
+                team = name
         end = matches[i + 1].start() if i + 1 < len(matches) else len(flat)
+        reason = NOISE.sub("", TEAM.sub("", flat[match.end():end])).strip()
         rows.append({
             "player": f"{match['last']}{match['suffix'] or ''}, {match['first']}",
+            "team": team,
             "status": match["status"],
-            "reason": flat[match.end():end].strip(),
+            "reason": " ".join(reason.split()),
         })
     return rows
 
@@ -55,6 +84,21 @@ def latest_injuries(get, index_url: str = INDEX_URL) -> pd.DataFrame:
     """Players listed in the newest injury report. get(url) must return an object with .text and .content."""
     url = latest_report_url(get(index_url).text)
     rows = parse_injury_lines(pdf_text(get(url).content))
-    df = pd.DataFrame(rows, columns=["player", "status", "reason"])
+    df = pd.DataFrame(rows, columns=["player", "team", "status", "reason"])
     df["report_url"] = url
     return df
+
+
+def write_snapshot(players: pd.DataFrame, not_submitted: set[str], fetched_at: str, path: Path) -> pd.DataFrame:
+    """Append this report to the snapshot file: one row per player, plus one per team that has not submitted."""
+    missing = pd.DataFrame(
+        [{"player": "", "team": team, "status": NOT_SUBMITTED_STATUS, "reason": "", "report_url": ""}
+         for team in sorted(not_submitted)],
+        columns=players.columns,
+    )
+    new = pd.concat([players, missing], ignore_index=True)
+    new["fetched_at"] = fetched_at
+    if path.exists():
+        new = pd.concat([pd.read_csv(path), new], ignore_index=True)
+    new.to_csv(path, index=False)
+    return new

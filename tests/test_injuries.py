@@ -9,6 +9,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from nba_win_prob.injuries import pdf_text
+import pandas as pd
+from nba_win_prob.injuries import write_snapshot
 
 SAMPLE = """Injury Report: 12/05/25 05:30 PM
 Page 2 of 12
@@ -90,3 +92,43 @@ def test_parses_word_per_line_extraction():
         ("Holmes II, DaRon", "Out"),
         ("Hukporti, Ariel", "Out"),
     ]
+
+TEAM_TEXT = (
+    "Denver\nNuggets\nBraun,\nChristian\nQuestionable\nInjury/Illness\n-\nIllness\n"
+    "Philadelphia\n76ers\nBarlow,\nDominick\nOut\nInjury/Illness\n-\nLow\nBack\nInjury\nManagement\n"
+)
+
+
+def test_each_player_gets_the_team_listed_before_him():
+    rows = parse_injury_lines(TEAM_TEXT)
+    assert [(r["player"], r["team"]) for r in rows] == [
+        ("Braun, Christian", "Denver Nuggets"),
+        ("Barlow, Dominick", "Philadelphia 76ers"),
+    ]
+
+from nba_win_prob.injuries import teams_not_submitted
+
+NOT_SUBMITTED_TEXT = (
+    "Denver\nNuggets\nBraun,\nChristian\nQuestionable\n"
+    "Cleveland\nCavaliers\nNOT\nYET\nSUBMITTED\n"
+    "Philadelphia\n76ers\nBarlow,\nDominick\nOut\n"
+)
+
+
+def test_finds_teams_that_have_not_submitted():
+    assert teams_not_submitted(NOT_SUBMITTED_TEXT) == {"Cleveland Cavaliers"}
+
+def test_snapshot_records_players_and_unsubmitted_teams(tmp_path):
+    players = pd.DataFrame([{
+        "player": "Braun, Christian",
+        "team": "Denver Nuggets",
+        "status": "Questionable",
+        "reason": "Illness",
+        "report_url": "u",
+    }])
+    path = tmp_path / "injuries.csv"
+    write_snapshot(players, {"Cleveland Cavaliers"}, fetched_at="2026-12-02 15:30", path=path)
+    saved = pd.read_csv(path)
+    assert len(saved) == 2
+    assert set(saved["status"]) == {"Questionable", "NOT YET SUBMITTED"}
+    assert saved["fetched_at"].eq("2026-12-02 15:30").all()
