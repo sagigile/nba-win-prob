@@ -6,6 +6,7 @@ $env:PYTHONPATH="src"
 python -m nba_win_prob.predict
 python -m nba_win_prob.score
 python -m nba_win_prob.dashboard
+Start-Process "C:\nba-win-prob\outputs\dashboard.html"
 
 # save the day's changes to git, but only if something actually changed
 git add -A
