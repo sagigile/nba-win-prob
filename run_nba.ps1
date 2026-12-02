@@ -3,6 +3,7 @@ Set-Location C:\nba-win-prob
 $env:PYTHONPATH="src"
 
 # save today's predictions (new games only), then fill in results of finished games
+python -m nba_win_prob.injury_snapshot
 python -m nba_win_prob.predict
 python -m nba_win_prob.score
 python -m nba_win_prob.dashboard

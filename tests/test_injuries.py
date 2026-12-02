@@ -2,7 +2,7 @@ from nba_win_prob.injuries import parse_injury_lines
 from nba_win_prob.injuries import latest_report_url
 from nba_win_prob.injuries import latest_injuries
 import io
-
+from nba_win_prob.injuries import read_latest_report
 import matplotlib
 
 matplotlib.use("Agg")
@@ -132,3 +132,14 @@ def test_snapshot_records_players_and_unsubmitted_teams(tmp_path):
     assert len(saved) == 2
     assert set(saved["status"]) == {"Questionable", "NOT YET SUBMITTED"}
     assert saved["fetched_at"].eq("2026-12-02 15:30").all()
+
+def test_read_latest_report_returns_players_and_unsubmitted_teams():
+    index_url = "https://www.nba.com/players/injury-report"
+    report_url = "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2025-12-30_06_00PM.pdf"
+    pages = {
+        index_url: FakeResponse(text=f'<a href="{report_url}">new</a>'),
+        report_url: FakeResponse(content=_pdf_with("Young, Trae Out")),
+    }
+    players, not_submitted = read_latest_report(lambda url: pages[url])
+    assert players.iloc[0]["player"] == "Young, Trae"
+    assert not_submitted == set()

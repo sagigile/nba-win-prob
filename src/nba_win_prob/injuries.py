@@ -80,13 +80,19 @@ def latest_report_url(html: str) -> str:
     return max(urls, key=_report_datetime)
 
 
+def read_latest_report(get, index_url: str = INDEX_URL) -> tuple[pd.DataFrame, set[str]]:
+    """Players in the newest report, and the teams that have not submitted it yet."""
+    url = latest_report_url(get(index_url).text)
+    text = pdf_text(get(url).content)
+    df = pd.DataFrame(parse_injury_lines(text), columns=["player", "team", "status", "reason"])
+    df["report_url"] = url
+    return df, teams_not_submitted(text)
+
+
 def latest_injuries(get, index_url: str = INDEX_URL) -> pd.DataFrame:
     """Players listed in the newest injury report. get(url) must return an object with .text and .content."""
-    url = latest_report_url(get(index_url).text)
-    rows = parse_injury_lines(pdf_text(get(url).content))
-    df = pd.DataFrame(rows, columns=["player", "team", "status", "reason"])
-    df["report_url"] = url
-    return df
+    players, _ = read_latest_report(get, index_url)
+    return players
 
 
 def write_snapshot(players: pd.DataFrame, not_submitted: set[str], fetched_at: str, path: Path) -> pd.DataFrame:
