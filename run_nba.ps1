@@ -1,0 +1,14 @@
+Set-Location C:\nba-win-prob
+.\.venv\Scripts\Activate.ps1
+$env:PYTHONPATH="src"
+
+# save today's predictions (new games only), then fill in results of finished games
+python -m nba_win_prob.predict
+python -m nba_win_prob.score
+
+# save the day's changes to git, but only if something actually changed
+git add -A
+git diff --cached --quiet
+if ($LASTEXITCODE -ne 0) {
+    git commit -m "daily run $(Get-Date -Format yyyy-MM-dd)"
+}
