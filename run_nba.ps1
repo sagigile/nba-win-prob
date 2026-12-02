@@ -5,6 +5,7 @@ $env:PYTHONPATH="src"
 # save today's predictions (new games only), then fill in results of finished games
 python -m nba_win_prob.predict
 python -m nba_win_prob.score
+python -m nba_win_prob.dashboard
 
 # save the day's changes to git, but only if something actually changed
 git add -A
