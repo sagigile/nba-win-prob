@@ -32,6 +32,7 @@ h3.day { font-size: 17px; font-weight: 500; color: var(--muted); margin: 32px 0 
 .side.home { justify-content: flex-end; }
 .side.away { justify-content: flex-start; }
 .team { font-weight: 700; font-size: 20px; letter-spacing: 0.02em; }
+.team small { font-size: 12px; font-weight: 400; color: var(--muted); margin-inline-start: 6px; letter-spacing: 0; }
 .pct { font-variant-numeric: tabular-nums; font-size: 15px; color: var(--muted); }
 .side.home .pct { color: var(--home); font-weight: 700; }
 .bar { height: 6px; background: var(--away); position: relative; overflow: hidden; }
@@ -91,7 +92,7 @@ def _upcoming_html(upcoming: pd.DataFrame) -> str:
             rows.append(f"""
       <div class="game">
         <div class="side home">
-          <span class="team">{_e(g.home_team)}</span>
+          <span class="team">{_e(g.home_team)}<small>בית</small></span>
           <span class="pct">{home_pct}%</span>
         </div>
         <div class="bar" role="img" aria-label="{_e(g.home_team)} {home_pct}%, {_e(g.away_team)} {away_pct}%">
@@ -99,7 +100,7 @@ def _upcoming_html(upcoming: pd.DataFrame) -> str:
         </div>
         <div class="side away">
           <span class="pct">{away_pct}%</span>
-          <span class="team">{_e(g.away_team)}</span>
+          <span class="team">{_e(g.away_team)}<small>חוץ</small></span>
         </div>
       </div>""")
         parts.append(f'<h3 class="day">{_e(day)}</h3>' + "".join(rows))

@@ -39,3 +39,8 @@ def test_team_names_are_escaped(preds):
 def test_renders_empty_states_without_crashing(preds):
     page = render_dashboard(preds.iloc[0:0], generated_at="now")
     assert "אין משחקים" in page
+
+def test_home_and_away_are_labeled(preds):
+    page = render_dashboard(preds, generated_at="now")
+    assert "<small>בית</small>" in page
+    assert "<small>חוץ</small>" in page
