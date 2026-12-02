@@ -44,3 +44,10 @@ def test_rows_with_missing_features_are_dropped(featured_games):
     featured_games.loc[2, "win_pct_last10"] = float("nan")  # team 10 in game 2
     out = build_matchups(featured_games)
     assert list(out["game_id"]) == ["1"]
+
+def test_matchups_accepts_extra_feature(featured_games):
+    featured_games["venue_win_pct_last10"] = [0.5, 0.4, 0.6, 0.3]
+    out = build_matchups(featured_games, features=["win_pct_last10", "venue_win_pct_last10"])
+    assert "diff_venue_win_pct_last10" in out.columns
+    # game 1: home team (row 0) 0.5 minus away team (row 1) 0.4
+    assert out.set_index("game_id").loc["1", "diff_venue_win_pct_last10"] == pytest.approx(0.1)

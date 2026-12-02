@@ -41,4 +41,10 @@ def test_evaluate_reports_model_and_both_baselines(matchups_two_seasons):
         "accuracy", "log_loss", "brier",
         "baseline_home_accuracy", "baseline_record_accuracy",
     }
-    
+
+def test_train_and_evaluate_accept_custom_feature_columns(matchups_two_seasons):
+    cols = ["diff_win_pct_last10"]
+    train, test = split_by_season(matchups_two_seasons, ["2015-16"], "2016-17")
+    model = train_model(train, feature_cols=cols)
+    result = evaluate(model, test, feature_cols=cols)
+    assert "accuracy" in result

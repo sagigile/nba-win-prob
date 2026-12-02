@@ -14,18 +14,18 @@ def split_by_season(matchups: pd.DataFrame, train_seasons: list[str], test_seaso
     return train, test
 
 
-def train_model(train_df: pd.DataFrame) -> Pipeline:
+def train_model(train_df: pd.DataFrame, feature_cols: list[str] = FEATURE_COLS) -> Pipeline:
     model = Pipeline([
         ("scale", StandardScaler()),
         ("clf", LogisticRegression(max_iter=1000)),
     ])
-    model.fit(train_df[FEATURE_COLS], train_df["home_win"])
+    model.fit(train_df[feature_cols], train_df["home_win"])
     return model
 
 
-def evaluate(model: Pipeline, test_df: pd.DataFrame) -> dict:
+def evaluate(model: Pipeline, test_df: pd.DataFrame, feature_cols: list[str] = FEATURE_COLS) -> dict:
     y = test_df["home_win"].to_numpy()
-    p = model.predict_proba(test_df[FEATURE_COLS])[:, 1]
+    p = model.predict_proba(test_df[feature_cols])[:, 1]
     labels = (p >= 0.5).astype(int)
 
     home_labels = (baseline_home(test_df) >= 0.5).astype(int)
