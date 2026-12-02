@@ -2,6 +2,7 @@ import argparse
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 from nba_api.stats.endpoints import scoreboardv3
@@ -98,7 +99,7 @@ def save_predictions(df: pd.DataFrame) -> None:
 def main():
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description="Predict home-win probabilities for one day.")
-    parser.add_argument("--date", default=datetime.now().strftime("%Y-%m-%d"))
+    parser.add_argument("--date", default=datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d"))
     args = parser.parse_args()
 
     preds = predict_day(args.date)
