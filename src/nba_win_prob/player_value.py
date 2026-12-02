@@ -10,12 +10,20 @@ def player_value_per_48(games: list[tuple[float, float]]) -> float:
     return 48 * total_plus_minus / (total_minutes + PRIOR_MINUTES)
 
 
-def player_values_before(player_games: pd.DataFrame, date: str) -> dict[int, float]:
-    """Each player's value per 48, using only games strictly before date (yyyy-mm-dd).
+def _games_before(player_games: pd.DataFrame, date) -> pd.DataFrame:
+    """Games strictly before date, with game_date as datetimes. date may be a string or Timestamp."""
+    dates = pd.to_datetime(player_games["game_date"])
+    past = player_games[dates < pd.Timestamp(date)].copy()
+    past["game_date"] = pd.to_datetime(past["game_date"])
+    return past.sort_values("game_date")
+
+
+def player_values_before(player_games: pd.DataFrame, date) -> dict[int, float]:
+    """Each player's value per 48, using only games strictly before date.
 
     Players with no earlier games are missing from the result.
     """
-    past = player_games[player_games["game_date"] < date]
+    past = _games_before(player_games, date)
     values = {}
     for player_id, group in past.groupby("player_id"):
         games = list(zip(group["minutes"], group["plus_minus"]))
@@ -23,9 +31,9 @@ def player_values_before(player_games: pd.DataFrame, date: str) -> dict[int, flo
     return values
 
 
-def expected_minutes_before(player_games: pd.DataFrame, date: str, last_n: int = 10) -> dict[int, float]:
-    """Each player's average minutes over his last_n games before date (yyyy-mm-dd)."""
-    past = player_games[player_games["game_date"] < date].sort_values("game_date")
+def expected_minutes_before(player_games: pd.DataFrame, date, last_n: int = 10) -> dict[int, float]:
+    """Each player's average minutes over his last_n games before date."""
+    past = _games_before(player_games, date)
     minutes = {}
     for player_id, group in past.groupby("player_id"):
         recent = group.tail(last_n)

@@ -50,3 +50,19 @@ def team_strength_before(
     values = player_values_before(team_games, date)
     expected = expected_minutes_before(team_games, date, last_n=last_n)
     return team_available_strength(expected, values, out, replacement_value)
+
+def add_available_strength(
+    matchups: pd.DataFrame,
+    player_games: pd.DataFrame,
+    replacement_value: float,
+    last_n: int = 10,
+) -> pd.DataFrame:
+    """Add diff_available_strength: home team's strength minus away team's, per game."""
+    out = matchups.copy()
+    diffs = []
+    for row in matchups.itertuples():
+        home = team_strength_before(player_games, row.home_team_id, row.game_date, set(), replacement_value, last_n)
+        away = team_strength_before(player_games, row.away_team_id, row.game_date, set(), replacement_value, last_n)
+        diffs.append(home - away)
+    out["diff_available_strength"] = diffs
+    return out

@@ -18,6 +18,8 @@ def build_matchups(team_games: pd.DataFrame, features: list[str] = FEATURES) -> 
         "season": merged["season_home"],
         "home_team": merged["team_abbr_home"],
         "away_team": merged["team_abbr_away"],
+        "home_team_id": merged["team_id_home"],
+        "away_team_id": merged["team_id_away"],
         "home_win": merged["won_home"],
     })
     for col in features:
