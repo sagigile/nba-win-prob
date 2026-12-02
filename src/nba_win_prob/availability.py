@@ -15,3 +15,19 @@ def team_strength(players: list[tuple[float, float]], replacement_value: float) 
     missing = TEAM_MINUTES_PER_GAME - played
     available = sum(minutes / TEAM_MINUTES_PER_GAME * value for minutes, value in players)
     return available + missing / TEAM_MINUTES_PER_GAME * replacement_value
+
+
+def team_available_strength(
+    expected: dict[int, float],
+    values: dict[int, float],
+    out: set[int],
+    replacement_value: float,
+) -> float:
+    """Team strength from expected minutes per player id, skipping players who are out
+    or have no value yet."""
+    players = [
+        (minutes, values[player_id])
+        for player_id, minutes in expected.items()
+        if player_id not in out and player_id in values
+    ]
+    return team_strength(players, replacement_value)
