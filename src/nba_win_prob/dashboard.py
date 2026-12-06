@@ -14,9 +14,7 @@ DASHBOARD_FILE = ROOT / "outputs" / "dashboard.html"
 AVAIL_FILE = ROOT / "outputs" / "predictions_avail.csv"
 INJURIES_FILE = ROOT / "outputs" / "injuries.csv"
 
-MIN_GAMES = 60
-MIN_LOG_LOSS_DIFF = 0.01
-MIN_CHANGE = 0.005
+MIN_DISAGREEMENTS = 30
 
 CSS = """
 :root {
@@ -197,23 +195,26 @@ def _common_summaries(preds: pd.DataFrame, avail: pd.DataFrame, common: set) -> 
     )
 
 
-def _changed_count(preds: pd.DataFrame, avail: pd.DataFrame, common: set) -> int:
-    """How many common games the injury adjustment moved by more than MIN_CHANGE."""
-    base = preds[preds["game_id"].isin(common)][["game_id", "home_win_prob"]]
+def _disagreements(preds: pd.DataFrame, avail: pd.DataFrame, common: set) -> tuple[int, int, int]:
+    """Games where the two models pick different winners: (how many, base right, injury model right)."""
+    base = preds[preds["game_id"].isin(common)][["game_id", "home_win_prob", "actual_home_win"]]
     adj = avail[avail["game_id"].isin(common)][["game_id", "home_win_prob"]]
     both = base.merge(adj, on="game_id", suffixes=("_base", "_avail"))
-    return int(((both["home_win_prob_base"] - both["home_win_prob_avail"]).abs() > MIN_CHANGE).sum())
+    differ = both[(both["home_win_prob_base"] >= 0.5) != (both["home_win_prob_avail"] >= 0.5)]
+    home_won = differ["actual_home_win"].astype(int) == 1
+    base_right = int(((differ["home_win_prob_base"] >= 0.5) == home_won).sum())
+    avail_right = int(((differ["home_win_prob_avail"] >= 0.5) == home_won).sum())
+    return len(differ), base_right, avail_right
 
 
-def _verdict(base: dict, with_avail: dict) -> str:
-    if base["n"] < MIN_GAMES:
-        return f"עדיין מוקדם להחלטה: יש {base['n']} משחקים משותפים, צריך לפחות {MIN_GAMES}."
-    diff = base["log_loss"] - with_avail["log_loss"]
-    if diff >= MIN_LOG_LOSS_DIFF:
-        return "המודל עם פציעות טוב יותר: log loss נמוך יותר בהפרש משמעותי."
-    if diff <= -MIN_LOG_LOSS_DIFF:
-        return "המודל הבסיסי טוב יותר: log loss נמוך יותר בהפרש משמעותי."
-    return "אין הבדל משמעותי. נשארים עם המודל הבסיסי, כי הוא פשוט יותר."
+def _verdict(disagree: int, base_right: int, avail_right: int) -> str:
+    if disagree < MIN_DISAGREEMENTS:
+        return f"עדיין מוקדם להחלטה: {disagree} משחקים שבהם המודלים בחרו צד שונה, צריך לפחות {MIN_DISAGREEMENTS}."
+    if avail_right > base_right:
+        return "בימים שהמודלים חלקו, המודל עם פציעות צדק יותר."
+    if base_right > avail_right:
+        return "בימים שהמודלים חלקו, המודל הבסיסי צדק יותר."
+    return "בימים שהמודלים חלקו, שניהם צדקו באותה מידה. נשארים עם הבסיסי, כי הוא פשוט יותר."
 
 
 def _compare_html(preds: pd.DataFrame, avail: pd.DataFrame | None) -> str:
@@ -223,7 +224,7 @@ def _compare_html(preds: pd.DataFrame, avail: pd.DataFrame | None) -> str:
     if not common:
         return '<p class="empty">עוד אין משחקים שהסתיימו בשני המודלים.</p>'
     base, with_avail = _common_summaries(preds, avail, common)
-    changed = _changed_count(preds, avail, common)
+    disagree, base_right, avail_right = _disagreements(preds, avail, common)
     rows = [
         ("משחקים משותפים", str(base["n"]), str(with_avail["n"])),
         ("דיוק", _pct(base["accuracy"]), _pct(with_avail["accuracy"])),
@@ -238,8 +239,8 @@ def _compare_html(preds: pd.DataFrame, avail: pd.DataFrame | None) -> str:
       <thead><tr><th>מדד</th><th class="num">בסיסי</th><th class="num">עם פציעות</th></tr></thead>
       <tbody>{body}</tbody>
     </table>
-    <p class="verdict">{_e(_verdict(base, with_avail))}</p>
-    <p class="verdict">משחקים שבהם הפציעות שינו את התחזית ביותר מחצי אחוז: {changed} מתוך {base['n']}.</p>"""
+    <p class="verdict">משחקים שבהם המודלים בחרו צד שונה: {disagree}. הבסיסי צדק ב-{base_right}, עם פציעות ב-{avail_right}.</p>
+    <p class="verdict">{_e(_verdict(disagree, base_right, avail_right))}</p>"""
 
 
 def render_dashboard(preds: pd.DataFrame, generated_at: str, avail: pd.DataFrame | None = None,
