@@ -24,10 +24,12 @@ Invoke-Step nba_win_prob.predict
 Invoke-Step nba_win_prob.predict_avail -Optional
 Invoke-Step nba_win_prob.predict_margin -Optional
 Invoke-Step nba_win_prob.predict_elo -Optional
+Invoke-Step nba_win_prob.predict_lineup -Optional
 Invoke-Step nba_win_prob.score
 Invoke-Step nba_win_prob.score_avail -Optional
 Invoke-Step nba_win_prob.score_margin -Optional
 Invoke-Step nba_win_prob.score_elo -Optional
+Invoke-Step nba_win_prob.score_lineup -Optional
 Invoke-Step nba_win_prob.dashboard
 Start-Process (Join-Path $PSScriptRoot "outputs\dashboard.html")
 

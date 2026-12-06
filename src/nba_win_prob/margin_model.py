@@ -29,18 +29,18 @@ def build_margin_matchups(team_games: pd.DataFrame) -> pd.DataFrame:
     return matchups.merge(scores, on="game_id")
 
 
-def fit_margin_model(train: pd.DataFrame) -> dict:
+def fit_margin_model(train: pd.DataFrame, margin_cols: list[str] = MARGIN_COLS) -> dict:
     """Fit the margin and total regressions on completed games, and the spread of the margin errors."""
-    m_x = train[MARGIN_COLS].to_numpy(float)
+    m_x = train[margin_cols].to_numpy(float)
     m_coef = fit_linear(m_x, train["margin"].to_numpy(float))
     sigma = float(np.std(train["margin"].to_numpy(float) - predict_linear(m_coef, m_x)))
     t_coef = fit_linear(train[TOTAL_COLS].to_numpy(float), train["total"].to_numpy(float))
     return {"margin_coef": m_coef, "total_coef": t_coef, "sigma": sigma}
 
 
-def predict_margin_model(model: dict, rows: pd.DataFrame) -> pd.DataFrame:
+def predict_margin_model(model: dict, rows: pd.DataFrame, margin_cols: list[str] = MARGIN_COLS) -> pd.DataFrame:
     """Predicted margin, total, both teams' points, and the home win probability implied by the margin."""
-    margin = predict_linear(model["margin_coef"], rows[MARGIN_COLS].to_numpy(float))
+    margin = predict_linear(model["margin_coef"], rows[margin_cols].to_numpy(float))
     total = predict_linear(model["total_coef"], rows[TOTAL_COLS].to_numpy(float))
     return pd.DataFrame({
         "game_id": rows["game_id"].to_numpy(),
