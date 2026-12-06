@@ -29,3 +29,21 @@ def test_probability_for_a_game_uses_only_earlier_games():
     ]))
     # team 10 (away in game 2) is now rated higher, so the home team's probability is lower than the first game's
     assert probs["2"] < probs["1"]
+
+
+def test_upcoming_games_get_a_probability_without_changing_ratings():
+    import numpy as np
+    history = _games([("1", "2024-10-01", 10, 20, 120, 100)])
+    upcoming = _games([("2", "2024-10-03", 10, 20, 0, 0)])
+    upcoming["won"] = np.nan
+    combined = pd.concat([history, upcoming], ignore_index=True)
+    with_upcoming = elo_probabilities(combined)
+    without = elo_probabilities(history)
+    # the upcoming game gets a probability, and the history's ratings are unchanged by it
+    assert "2" in with_upcoming.index
+    assert with_upcoming["1"] == without["1"]
+    # a third game after the upcoming one sees the same ratings as if the upcoming game were absent
+    third = _games([("3", "2024-10-05", 10, 20, 0, 0)])
+    third_after = elo_probabilities(pd.concat([combined, third], ignore_index=True))
+    third_before = elo_probabilities(pd.concat([history, third], ignore_index=True))
+    assert abs(third_after["3"] - third_before["3"]) < 1e-12

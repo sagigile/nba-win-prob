@@ -31,6 +31,8 @@ def elo_probabilities(team_games: pd.DataFrame) -> pd.Series:
         r_away = rating(row.away_id, row.season)
         p = 1 / (1 + 10 ** (-(r_home + HOME_ADVANTAGE - r_away) / 400))
         probs[str(row.game_id)] = p
+        if pd.isna(row.won):
+            continue  # upcoming game: predicted, but its result is not known yet, so ratings stay as they are
         shift = K * (int(row.won) - p)
         ratings[row.team_id] = r_home + shift
         ratings[row.away_id] = r_away - shift

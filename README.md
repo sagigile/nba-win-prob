@@ -9,10 +9,11 @@ The point of the project is to measure honestly whether the model beats simple b
 ## What it does
 
 - **Daily run.** Each day it predicts the games not yet played, saves the probabilities, fills in the results of finished games, and rebuilds an HTML dashboard.
-- **Three models, compared on the same games:**
+- **Four models, compared on the same games:**
   1. *Base:* logistic regression on recent form.
   2. *With availability:* the same model plus a roster-strength feature that uses injury reports.
   3. *Margin model:* a linear regression that predicts the final margin and total points, which gives an expected score for each team.
+  4. *Elo:* a simple rating baseline, tracked live against the logistic model.
 - **Dashboard.** Upcoming games with probabilities, expected scores and missing players; a comparison table of the models; and a track record of finished games with predicted and actual scores.
 
 ## Data
@@ -117,6 +118,6 @@ python -m nba_win_prob.experiment_elo
 - `train.py`, `margin_model.py`, `availability.py`, `injuries.py`: the models and the injury logic.
 - `predict*.py`, `score*.py`: the daily prediction and scoring.
 - `dashboard.py`, `dashboard_data.py`: the HTML dashboard.
-- `elo.py`, `experiment_elo.py`: the Elo baseline and its comparison.
+- `elo.py`, `experiment_elo.py`, `predict_elo.py`, `score_elo.py`: the Elo baseline, its comparison, and its live tracking.
 - `experiment*.py`: the validation experiments.
 - `tests/`: unit tests.

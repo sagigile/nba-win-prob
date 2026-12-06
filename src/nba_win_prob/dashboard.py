@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DASHBOARD_FILE = ROOT / "outputs" / "dashboard.html"
 AVAIL_FILE = ROOT / "outputs" / "predictions_avail.csv"
 MARGIN_FILE = ROOT / "outputs" / "predictions_margin.csv"
+ELO_FILE = ROOT / "outputs" / "predictions_elo.csv"
 INJURIES_FILE = ROOT / "outputs" / "injuries.csv"
 
 MIN_DISAGREEMENTS = 30
@@ -238,12 +239,15 @@ def _verdict(disagree: int, base_right: int, avail_right: int) -> str:
     return "בימים שהמודלים חלקו, שניהם צדקו באותה מידה. נשארים עם הבסיסי, כי הוא פשוט יותר."
 
 
-def _compare_html(preds: pd.DataFrame, avail: pd.DataFrame | None, margin: pd.DataFrame | None) -> str:
+def _compare_html(preds: pd.DataFrame, avail: pd.DataFrame | None, margin: pd.DataFrame | None,
+                  elo: pd.DataFrame | None = None) -> str:
     named = [("בסיסי", _norm(preds, "home_win_prob"))]
     if _has_results(avail):
         named.append(("עם פציעות", _norm(avail, "home_win_prob")))
     if _has_results(margin):
         named.append(("לפי הנקודות", _norm(margin, "margin_win_prob")))
+    if _has_results(elo):
+        named.append(("Elo", _norm(elo, "home_win_prob")))
 
     common = set.intersection(*[set(n.loc[n["actual_home_win"].notna(), "game_id"]) for _, n in named])
     if not common:
@@ -287,7 +291,8 @@ def _compare_html(preds: pd.DataFrame, avail: pd.DataFrame | None, margin: pd.Da
 
 
 def render_dashboard(preds: pd.DataFrame, generated_at: str, avail: pd.DataFrame | None = None,
-                     missing: dict | None = None, margin: pd.DataFrame | None = None) -> str:
+                     missing: dict | None = None, margin: pd.DataFrame | None = None,
+                     elo: pd.DataFrame | None = None) -> str:
     upcoming = preds[preds["actual_home_win"].isna()]
     done = preds[preds["actual_home_win"].notna()]
     avail_by_id = {} if avail is None or avail.empty else {
@@ -322,7 +327,7 @@ def render_dashboard(preds: pd.DataFrame, generated_at: str, avail: pd.DataFrame
 
   <section>
     <h2>השוואת המודלים</h2>
-    {_compare_html(preds, avail, margin)}
+    {_compare_html(preds, avail, margin, elo)}
   </section>
 
   <section>
@@ -339,9 +344,9 @@ def render_dashboard(preds: pd.DataFrame, generated_at: str, avail: pd.DataFrame
 
 def write_dashboard(preds: pd.DataFrame, path: Path = DASHBOARD_FILE, generated_at: str = "",
                     avail: pd.DataFrame | None = None, missing: dict | None = None,
-                    margin: pd.DataFrame | None = None) -> Path:
+                    margin: pd.DataFrame | None = None, elo: pd.DataFrame | None = None) -> Path:
     path.parent.mkdir(exist_ok=True)
-    path.write_text(render_dashboard(preds, generated_at, avail=avail, missing=missing, margin=margin),
+    path.write_text(render_dashboard(preds, generated_at, avail=avail, missing=missing, margin=margin, elo=elo),
                     encoding="utf-8")
     return path
 
@@ -353,13 +358,14 @@ def main():
     preds = pd.read_csv(OUT_FILE, dtype={"game_id": str})
     avail = pd.read_csv(AVAIL_FILE, dtype={"game_id": str}) if AVAIL_FILE.exists() else None
     margin = pd.read_csv(MARGIN_FILE, dtype={"game_id": str}) if MARGIN_FILE.exists() else None
+    elo = pd.read_csv(ELO_FILE, dtype={"game_id": str}) if ELO_FILE.exists() else None
     missing = None
     if INJURIES_FILE.exists():
         injuries = pd.read_csv(INJURIES_FILE, dtype=str)
         latest = injuries[injuries["fetched_at"] == injuries["fetched_at"].max()]
         missing = missing_players_by_abbr(latest)
     path = write_dashboard(preds, generated_at=datetime.now().strftime("%Y-%m-%d %H:%M"),
-                           avail=avail, missing=missing, margin=margin)
+                           avail=avail, missing=missing, margin=margin, elo=elo)
     print(f"dashboard written to {path}")
 
 
