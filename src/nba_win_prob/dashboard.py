@@ -5,6 +5,7 @@ from pathlib import Path
 import pandas as pd
 
 from nba_win_prob.dashboard_data import missing_players_by_abbr
+from nba_win_prob.injuries import injury_name_to_full
 from nba_win_prob.metrics import accuracy, brier, log_loss
 from nba_win_prob.predict import OUT_FILE
 
@@ -15,6 +16,7 @@ INJURIES_FILE = ROOT / "outputs" / "injuries.csv"
 
 MIN_GAMES = 60
 MIN_LOG_LOSS_DIFF = 0.01
+MIN_CHANGE = 0.005
 
 CSS = """
 :root {
@@ -58,6 +60,7 @@ td { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .miss { color: var(--miss); }
 .empty { color: var(--muted); }
 .verdict { margin: 20px 0 0; font-size: 15px; }
+.verdict + .verdict { margin-top: 8px; color: var(--muted); }
 footer { margin-top: 72px; color: var(--muted); font-size: 13px; }
 @media (max-width: 560px) {
   h1 { font-size: 38px; }
@@ -97,6 +100,11 @@ def _num(value) -> str:
     return "—" if value is None else f"{value:.3f}"
 
 
+def _names(names: list[str]) -> str:
+    """'Holmgren, Chet' becomes 'Chet Holmgren', one player per comma-separated item."""
+    return ", ".join(injury_name_to_full(name) for name in names)
+
+
 def _extra_html(game_id: str, avail_by_id: dict, missing: dict, home: str, away: str) -> str:
     lines = []
     if game_id in avail_by_id:
@@ -104,7 +112,7 @@ def _extra_html(game_id: str, avail_by_id: dict, missing: dict, home: str, away:
     for abbr in (home, away):
         names = missing.get(abbr, [])
         if names:
-            lines.append(f"<p>חסרים {_e(abbr)}: {_e(', '.join(names))}</p>")
+            lines.append(f"<p>חסרים {_e(abbr)}: {_e(_names(names))}</p>")
     return f'<div class="extra">{"".join(lines)}</div>' if lines else ""
 
 
@@ -172,15 +180,29 @@ def _track_html(done: pd.DataFrame) -> str:
     </table>"""
 
 
-def _common_summaries(preds: pd.DataFrame, avail: pd.DataFrame) -> tuple[dict, dict]:
+def _common_ids(preds: pd.DataFrame, avail: pd.DataFrame) -> set:
+    """Game ids that both models have a recorded result for."""
+    base_done = preds[preds["actual_home_win"].notna()]
+    avail_done = avail[avail["actual_home_win"].notna()]
+    return set(base_done["game_id"]) & set(avail_done["game_id"])
+
+
+def _common_summaries(preds: pd.DataFrame, avail: pd.DataFrame, common: set) -> tuple[dict, dict]:
     """Both models' summaries over the same finished games only, so the comparison is fair."""
     base_done = preds[preds["actual_home_win"].notna()]
     avail_done = avail[avail["actual_home_win"].notna()]
-    common = set(base_done["game_id"]) & set(avail_done["game_id"])
     return (
         summarize(base_done[base_done["game_id"].isin(common)]),
         summarize(avail_done[avail_done["game_id"].isin(common)]),
     )
+
+
+def _changed_count(preds: pd.DataFrame, avail: pd.DataFrame, common: set) -> int:
+    """How many common games the injury adjustment moved by more than MIN_CHANGE."""
+    base = preds[preds["game_id"].isin(common)][["game_id", "home_win_prob"]]
+    adj = avail[avail["game_id"].isin(common)][["game_id", "home_win_prob"]]
+    both = base.merge(adj, on="game_id", suffixes=("_base", "_avail"))
+    return int(((both["home_win_prob_base"] - both["home_win_prob_avail"]).abs() > MIN_CHANGE).sum())
 
 
 def _verdict(base: dict, with_avail: dict) -> str:
@@ -197,9 +219,11 @@ def _verdict(base: dict, with_avail: dict) -> str:
 def _compare_html(preds: pd.DataFrame, avail: pd.DataFrame | None) -> str:
     if avail is None or avail.empty or "actual_home_win" not in avail.columns:
         return '<p class="empty">עוד אין תחזיות של המודל עם פציעות.</p>'
-    base, with_avail = _common_summaries(preds, avail)
-    if base["n"] == 0:
+    common = _common_ids(preds, avail)
+    if not common:
         return '<p class="empty">עוד אין משחקים שהסתיימו בשני המודלים.</p>'
+    base, with_avail = _common_summaries(preds, avail, common)
+    changed = _changed_count(preds, avail, common)
     rows = [
         ("משחקים משותפים", str(base["n"]), str(with_avail["n"])),
         ("דיוק", _pct(base["accuracy"]), _pct(with_avail["accuracy"])),
@@ -214,7 +238,8 @@ def _compare_html(preds: pd.DataFrame, avail: pd.DataFrame | None) -> str:
       <thead><tr><th>מדד</th><th class="num">בסיסי</th><th class="num">עם פציעות</th></tr></thead>
       <tbody>{body}</tbody>
     </table>
-    <p class="verdict">{_e(_verdict(base, with_avail))}</p>"""
+    <p class="verdict">{_e(_verdict(base, with_avail))}</p>
+    <p class="verdict">משחקים שבהם הפציעות שינו את התחזית ביותר מחצי אחוז: {changed} מתוך {base['n']}.</p>"""
 
 
 def render_dashboard(preds: pd.DataFrame, generated_at: str, avail: pd.DataFrame | None = None,
