@@ -12,6 +12,7 @@ from nba_win_prob.predict import OUT_FILE
 ROOT = Path(__file__).resolve().parents[2]
 DASHBOARD_FILE = ROOT / "outputs" / "dashboard.html"
 AVAIL_FILE = ROOT / "outputs" / "predictions_avail.csv"
+MARGIN_FILE = ROOT / "outputs" / "predictions_margin.csv"
 INJURIES_FILE = ROOT / "outputs" / "injuries.csv"
 
 MIN_DISAGREEMENTS = 30
@@ -103,8 +104,12 @@ def _names(names: list[str]) -> str:
     return ", ".join(injury_name_to_full(name) for name in names)
 
 
-def _extra_html(game_id: str, avail_by_id: dict, missing: dict, home: str, away: str) -> str:
+def _extra_html(game_id: str, avail_by_id: dict, missing: dict, home: str, away: str,
+                score_by_id: dict) -> str:
     lines = []
+    if game_id in score_by_id:
+        home_pts, away_pts = score_by_id[game_id]
+        lines.append(f"<p>תחזית תוצאה: {_e(home)} {round(home_pts)} – {round(away_pts)} {_e(away)}</p>")
     if game_id in avail_by_id:
         lines.append(f"<p>עם כוח זמין ופציעות: {round(avail_by_id[game_id] * 100)}% לבית</p>")
     for abbr in (home, away):
@@ -114,7 +119,7 @@ def _extra_html(game_id: str, avail_by_id: dict, missing: dict, home: str, away:
     return f'<div class="extra">{"".join(lines)}</div>' if lines else ""
 
 
-def _upcoming_html(upcoming: pd.DataFrame, avail_by_id: dict, missing: dict) -> str:
+def _upcoming_html(upcoming: pd.DataFrame, avail_by_id: dict, missing: dict, score_by_id: dict) -> str:
     if upcoming.empty:
         return '<p class="empty">אין משחקים מתוכננים. הרץ את התחזית לפני המשחקים.</p>'
     parts = []
@@ -123,7 +128,7 @@ def _upcoming_html(upcoming: pd.DataFrame, avail_by_id: dict, missing: dict) -> 
         for g in games.itertuples():
             home_pct = round(float(g.home_win_prob) * 100)
             away_pct = 100 - home_pct
-            extra = _extra_html(str(g.game_id), avail_by_id, missing, g.home_team, g.away_team)
+            extra = _extra_html(str(g.game_id), avail_by_id, missing, g.home_team, g.away_team, score_by_id)
             rows.append(f"""
       <div class="game">
         <div class="side home">
@@ -152,9 +157,14 @@ def _stats_html(s: dict) -> str:
     </div>"""
 
 
-def _track_html(done: pd.DataFrame) -> str:
+def _track_html(done: pd.DataFrame, margin: pd.DataFrame | None = None) -> str:
     if done.empty:
         return '<p class="empty">עוד אין משחקים שהסתיימו. התוצאות יופיעו כאן אחרי המשחקים.</p>'
+    scores = {}
+    if _has_results(margin):
+        for gid, ph, pa, ah, aa in zip(margin["game_id"], margin["pred_home_pts"], margin["pred_away_pts"],
+                                       margin["actual_home_pts"], margin["actual_away_pts"]):
+            scores[str(gid)] = (ph, pa, ah, aa)
     rows = []
     for g in done.sort_values(["game_date", "game_id"], ascending=False).itertuples():
         p = float(g.home_win_prob)
@@ -164,47 +174,58 @@ def _track_html(done: pd.DataFrame) -> str:
         mark = "✓" if hit else "✕"
         label = "נכון" if hit else "שגוי"
         cls = "hit" if hit else "miss"
+        predicted, actual = "—", "—"
+        if str(g.game_id) in scores:
+            ph, pa, ah, aa = scores[str(g.game_id)]
+            predicted = f"{round(ph)} – {round(pa)}"
+            if not pd.isna(ah):
+                actual = f"{int(ah)} – {int(aa)}"
         rows.append(f"""
         <tr>
           <td>{_e(g.game_date)}</td>
           <td>{_e(g.away_team)} @ {_e(g.home_team)}</td>
           <td class="num">{round(p * 100)}%</td>
+          <td class="num">{predicted}</td>
+          <td class="num">{actual}</td>
           <td>{winner}</td>
           <td class="{cls}" aria-label="{label}">{mark}</td>
         </tr>""")
     return f"""<table>
-      <thead><tr><th>תאריך</th><th>משחק</th><th class="num">תחזית לבית</th><th>ניצח</th><th></th></tr></thead>
+      <thead><tr><th>תאריך</th><th>משחק</th><th class="num">תחזית לבית</th><th class="num">תוצאה חזויה</th><th class="num">תוצאה בפועל</th><th>ניצח</th><th></th></tr></thead>
       <tbody>{"".join(rows)}</tbody>
     </table>"""
 
 
-def _common_ids(preds: pd.DataFrame, avail: pd.DataFrame) -> set:
-    """Game ids that both models have a recorded result for."""
-    base_done = preds[preds["actual_home_win"].notna()]
-    avail_done = avail[avail["actual_home_win"].notna()]
-    return set(base_done["game_id"]) & set(avail_done["game_id"])
+def _has_results(df) -> bool:
+    return df is not None and not df.empty and "actual_home_win" in df.columns
 
 
-def _common_summaries(preds: pd.DataFrame, avail: pd.DataFrame, common: set) -> tuple[dict, dict]:
-    """Both models' summaries over the same finished games only, so the comparison is fair."""
-    base_done = preds[preds["actual_home_win"].notna()]
-    avail_done = avail[avail["actual_home_win"].notna()]
-    return (
-        summarize(base_done[base_done["game_id"].isin(common)]),
-        summarize(avail_done[avail_done["game_id"].isin(common)]),
-    )
+def _norm(df: pd.DataFrame, col: str) -> pd.DataFrame:
+    """Each model as game_id, home_win_prob, actual_home_win, so every model is compared the same way."""
+    out = df[["game_id", col, "actual_home_win"]].rename(columns={col: "home_win_prob"})
+    return out.assign(game_id=out["game_id"].astype(str))
 
 
-def _disagreements(preds: pd.DataFrame, avail: pd.DataFrame, common: set) -> tuple[int, int, int]:
-    """Games where the two models pick different winners: (how many, base right, injury model right)."""
-    base = preds[preds["game_id"].isin(common)][["game_id", "home_win_prob", "actual_home_win"]]
-    adj = avail[avail["game_id"].isin(common)][["game_id", "home_win_prob"]]
-    both = base.merge(adj, on="game_id", suffixes=("_base", "_avail"))
-    differ = both[(both["home_win_prob_base"] >= 0.5) != (both["home_win_prob_avail"] >= 0.5)]
+def _disagreements(first: pd.DataFrame, second: pd.DataFrame, common: set) -> tuple[int, int, int]:
+    """Games where the two models pick different winners: (how many, first right, second right)."""
+    a = first[first["game_id"].isin(common)]
+    b = second[second["game_id"].isin(common)]
+    both = a.merge(b[["game_id", "home_win_prob"]], on="game_id", suffixes=("_first", "_second"))
+    differ = both[(both["home_win_prob_first"] >= 0.5) != (both["home_win_prob_second"] >= 0.5)]
     home_won = differ["actual_home_win"].astype(int) == 1
-    base_right = int(((differ["home_win_prob_base"] >= 0.5) == home_won).sum())
-    avail_right = int(((differ["home_win_prob_avail"] >= 0.5) == home_won).sum())
-    return len(differ), base_right, avail_right
+    first_right = int(((differ["home_win_prob_first"] >= 0.5) == home_won).sum())
+    second_right = int(((differ["home_win_prob_second"] >= 0.5) == home_won).sum())
+    return len(differ), first_right, second_right
+
+
+def _points_errors(margin: pd.DataFrame, common: set):
+    """Average error of the predicted margin and total, over the common games that have a real score."""
+    m = margin[margin["game_id"].astype(str).isin(common) & margin["actual_home_pts"].notna()]
+    if m.empty:
+        return None
+    actual_margin = m["actual_home_pts"] - m["actual_away_pts"]
+    actual_total = m["actual_home_pts"] + m["actual_away_pts"]
+    return float((actual_margin - m["pred_margin"]).abs().mean()), float((actual_total - m["pred_total"]).abs().mean())
 
 
 def _verdict(disagree: int, base_right: int, avail_right: int) -> str:
@@ -217,38 +238,64 @@ def _verdict(disagree: int, base_right: int, avail_right: int) -> str:
     return "בימים שהמודלים חלקו, שניהם צדקו באותה מידה. נשארים עם הבסיסי, כי הוא פשוט יותר."
 
 
-def _compare_html(preds: pd.DataFrame, avail: pd.DataFrame | None) -> str:
-    if avail is None or avail.empty or "actual_home_win" not in avail.columns:
-        return '<p class="empty">עוד אין תחזיות של המודל עם פציעות.</p>'
-    common = _common_ids(preds, avail)
+def _compare_html(preds: pd.DataFrame, avail: pd.DataFrame | None, margin: pd.DataFrame | None) -> str:
+    named = [("בסיסי", _norm(preds, "home_win_prob"))]
+    if _has_results(avail):
+        named.append(("עם פציעות", _norm(avail, "home_win_prob")))
+    if _has_results(margin):
+        named.append(("לפי הנקודות", _norm(margin, "margin_win_prob")))
+
+    common = set.intersection(*[set(n.loc[n["actual_home_win"].notna(), "game_id"]) for _, n in named])
     if not common:
-        return '<p class="empty">עוד אין משחקים שהסתיימו בשני המודלים.</p>'
-    base, with_avail = _common_summaries(preds, avail, common)
-    disagree, base_right, avail_right = _disagreements(preds, avail, common)
-    rows = [
-        ("משחקים משותפים", str(base["n"]), str(with_avail["n"])),
-        ("דיוק", _pct(base["accuracy"]), _pct(with_avail["accuracy"])),
-        ("Log loss", _num(base["log_loss"]), _num(with_avail["log_loss"])),
-        ("Brier", _num(base["brier"]), _num(with_avail["brier"])),
+        return '<p class="empty">עוד אין משחקים שהסתיימו בכל המודלים.</p>'
+
+    subs = {label: n[n["game_id"].isin(common)] for label, n in named}
+    sums = {label: summarize(sub) for label, sub in subs.items()}
+    labels = [label for label, _ in named]
+
+    def row(name: str, cells: list[str]) -> str:
+        return f"<tr><td>{_e(name)}</td>" + "".join(f'<td class="num">{c}</td>' for c in cells) + "</tr>"
+
+    body = [
+        row("משחקים משותפים", [str(sums[l]["n"]) for l in labels]),
+        row("דיוק", [_pct(sums[l]["accuracy"]) for l in labels]),
+        row("Log loss", [_num(sums[l]["log_loss"]) for l in labels]),
+        row("Brier", [_num(sums[l]["brier"]) for l in labels]),
     ]
-    body = "".join(
-        f'<tr><td>{_e(label)}</td><td class="num">{b}</td><td class="num">{a}</td></tr>'
-        for label, b, a in rows
-    )
-    return f"""<table>
-      <thead><tr><th>מדד</th><th class="num">בסיסי</th><th class="num">עם פציעות</th></tr></thead>
-      <tbody>{body}</tbody>
-    </table>
-    <p class="verdict">משחקים שבהם המודלים בחרו צד שונה: {disagree}. הבסיסי צדק ב-{base_right}, עם פציעות ב-{avail_right}.</p>
-    <p class="verdict">{_e(_verdict(disagree, base_right, avail_right))}</p>"""
+    errs = _points_errors(margin, common) if _has_results(margin) else None
+    if errs is not None:
+        point_cells = ["—" if l != "לפי הנקודות" else f"{errs[0]:.1f}" for l in labels]
+        total_cells = ["—" if l != "לפי הנקודות" else f"{errs[1]:.1f}" for l in labels]
+        body.append(row("שגיאה בהפרש הנקודות", point_cells))
+        body.append(row("שגיאה בסכום הנקודות", total_cells))
+
+    header = "".join(f'<th class="num">{_e(l)}</th>' for l in labels)
+    table = f"""<table>
+      <thead><tr><th>מדד</th>{header}</tr></thead>
+      <tbody>{"".join(body)}</tbody>
+    </table>"""
+
+    parts = [table]
+    base_sub = subs["בסיסי"]
+    for label in labels[1:]:
+        n, base_right, other_right = _disagreements(base_sub, subs[label], common)
+        parts.append(f'<p class="verdict">{_e(label)}: משחקים שבהם המודלים בחרו צד שונה: {n}. '
+                     f'הבסיסי צדק ב-{base_right}, {_e(label)} צדק ב-{other_right}.</p>')
+        if label == "עם פציעות":
+            parts.append(f'<p class="verdict">{_e(_verdict(n, base_right, other_right))}</p>')
+    return "".join(parts)
 
 
 def render_dashboard(preds: pd.DataFrame, generated_at: str, avail: pd.DataFrame | None = None,
-                     missing: dict | None = None) -> str:
+                     missing: dict | None = None, margin: pd.DataFrame | None = None) -> str:
     upcoming = preds[preds["actual_home_win"].isna()]
     done = preds[preds["actual_home_win"].notna()]
     avail_by_id = {} if avail is None or avail.empty else {
         str(gid): float(p) for gid, p in zip(avail["game_id"], avail["home_win_prob"])
+    }
+    score_by_id = {} if not _has_results(margin) else {
+        str(gid): (float(h), float(a)) for gid, h, a in
+        zip(margin["game_id"], margin["pred_home_pts"], margin["pred_away_pts"])
     }
     missing = missing or {}
     return f"""<!doctype html>
@@ -270,18 +317,18 @@ def render_dashboard(preds: pd.DataFrame, generated_at: str, avail: pd.DataFrame
 
   <section>
     <h2>משחקים קרובים</h2>
-    {_upcoming_html(upcoming, avail_by_id, missing)}
+    {_upcoming_html(upcoming, avail_by_id, missing, score_by_id)}
   </section>
 
   <section>
     <h2>השוואת המודלים</h2>
-    {_compare_html(preds, avail)}
+    {_compare_html(preds, avail, margin)}
   </section>
 
   <section>
     <h2>מה קרה בפועל</h2>
     {_stats_html(summarize(preds))}
-    {_track_html(done)}
+    {_track_html(done, margin)}
   </section>
 
   <footer>עודכן {_e(generated_at)}</footer>
@@ -291,9 +338,11 @@ def render_dashboard(preds: pd.DataFrame, generated_at: str, avail: pd.DataFrame
 
 
 def write_dashboard(preds: pd.DataFrame, path: Path = DASHBOARD_FILE, generated_at: str = "",
-                    avail: pd.DataFrame | None = None, missing: dict | None = None) -> Path:
+                    avail: pd.DataFrame | None = None, missing: dict | None = None,
+                    margin: pd.DataFrame | None = None) -> Path:
     path.parent.mkdir(exist_ok=True)
-    path.write_text(render_dashboard(preds, generated_at, avail=avail, missing=missing), encoding="utf-8")
+    path.write_text(render_dashboard(preds, generated_at, avail=avail, missing=missing, margin=margin),
+                    encoding="utf-8")
     return path
 
 
@@ -303,13 +352,14 @@ def main():
         return
     preds = pd.read_csv(OUT_FILE, dtype={"game_id": str})
     avail = pd.read_csv(AVAIL_FILE, dtype={"game_id": str}) if AVAIL_FILE.exists() else None
+    margin = pd.read_csv(MARGIN_FILE, dtype={"game_id": str}) if MARGIN_FILE.exists() else None
     missing = None
     if INJURIES_FILE.exists():
         injuries = pd.read_csv(INJURIES_FILE, dtype=str)
         latest = injuries[injuries["fetched_at"] == injuries["fetched_at"].max()]
         missing = missing_players_by_abbr(latest)
     path = write_dashboard(preds, generated_at=datetime.now().strftime("%Y-%m-%d %H:%M"),
-                           avail=avail, missing=missing)
+                           avail=avail, missing=missing, margin=margin)
     print(f"dashboard written to {path}")
 
 

@@ -11,8 +11,8 @@ logging.basicConfig(level=logging.INFO, format="%(message)s")
 
 ROOT = Path(__file__).resolve().parents[2]
 CACHE_DIR = ROOT / "data" / "raw"
-TRAIN_SEASONS = [f"{y}-{str(y + 1)[-2:]}" for y in range(2015, 2023)]  # 2015-16 .. 2022-23
-VALIDATION_SEASON = "2023-24"  # used for choosing features; 2024-25 stays untouched
+TRAIN_SEASONS = [f"{y}-{str(y + 1)[-2:]}" for y in range(2015, 2022)]  # 2015-16 .. 2021-22
+VALIDATION_SEASON = "2022-23"  # used for choosing features; 2024-25 stays untouched
 
 ALL_FEATURES = ["win_pct_last10", "point_diff_last10", "rest_days",
                 "venue_win_pct_last10", "opp_strength_last10"]
