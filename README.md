@@ -1,5 +1,7 @@
 # NBA Pregame Win Probability
 
+[![tests](https://github.com/sagigile/nba-win-prob/actions/workflows/tests.yml/badge.svg)](https://github.com/sagigile/nba-win-prob/actions/workflows/tests.yml)
+
 A logistic-regression model that estimates the probability that the home team wins an NBA game, before tip-off. It runs daily, saves every prediction before the game starts, scores it after the game, and shows the results on a static dashboard.
 
 The point of the project is to measure honestly whether the model beats simple baselines on games it has never seen, and to keep that measurement running on live games.
@@ -46,10 +48,13 @@ Validation on finished seasons. Each row is a fixed feature set, trained only on
 | 2023-24 | Record baseline | 62.1% | — |
 | 2023-24 | Recent form only | 63.4% | 0.631 |
 | 2023-24 | + venue form (chosen) | 64.1% | 0.619 |
+| 2022-23 | Elo baseline (same games) | 63.1% | 0.647 |
+| 2023-24 | Elo baseline (same games) | 65.2% | 0.612 |
 
 - **Venue form helps in both seasons.** It is the only extra feature kept.
 - **Opponent strength was tested and dropped.** It added less than 0.001 log loss in both seasons.
 - **The margin model predicts points better, but not win probability.** Average margin error was 10.4 points against 11.0 for always predicting the average (2022-23), and 11.4 against 12.7 (2023-24). Its log loss was slightly worse than the logistic model's (0.652 vs 0.652 in 2022-23; 0.621 vs 0.619 in 2023-24). Win probability therefore still comes from the logistic model.
+- **A simple Elo rating beats the logistic model on both seasons.** Elo (K=20, home advantage 65 points, two-thirds carried between seasons) is trained on nothing but past results. It scores better on accuracy and log loss in both validation seasons, on the same games. This is the strongest finding of the project so far: the logistic model with features is not better than a well-known simple baseline. Whether to switch to Elo has not been decided.
 - **Availability adds very little.** Its effect on validation seasons was marginal and not statistically meaningful.
 
 **Live tracking.** The live comparison runs on every daily prediction from the current season. As of this writing it covers 16 finished games, which is far too few to conclude anything. The decision rule is set in advance: models are compared on games where they pick different winners, and no decision is made before 30 such games.
@@ -102,6 +107,7 @@ To reproduce the validation experiments:
 ```powershell
 python -m nba_win_prob.experiment
 python -m nba_win_prob.experiment_margin
+python -m nba_win_prob.experiment_elo
 ```
 
 ## Project layout
@@ -111,5 +117,6 @@ python -m nba_win_prob.experiment_margin
 - `train.py`, `margin_model.py`, `availability.py`, `injuries.py`: the models and the injury logic.
 - `predict*.py`, `score*.py`: the daily prediction and scoring.
 - `dashboard.py`, `dashboard_data.py`: the HTML dashboard.
+- `elo.py`, `experiment_elo.py`: the Elo baseline and its comparison.
 - `experiment*.py`: the validation experiments.
 - `tests/`: unit tests.
