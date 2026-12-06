@@ -33,6 +33,11 @@ REPORT_TIME = re.compile(r"Injury-Report_(\d{4}-\d{2}-\d{2})_(\d{1,2})(?:_(\d{2}
 NOT_SUBMITTED_STATUS = "NOT YET SUBMITTED"
 
 
+def is_nba_roster(reason: str) -> bool:
+    """False for G League assignments and two-way players, who are not part of the NBA rotation."""
+    return "G League" not in str(reason)
+
+
 def pdf_text(data: bytes) -> str:
     """All text of a PDF, page by page."""
     reader = PdfReader(io.BytesIO(data))
@@ -90,8 +95,12 @@ def match_injured_players(players: pd.DataFrame, player_games: pd.DataFrame) -> 
 
 
 def out_player_ids(matched: pd.DataFrame) -> set[int]:
-    """Ids of matched players who are out or doubtful for the game."""
-    rows = matched[matched["status"].isin(MISSING_STATUSES) & matched["player_id"].notna()]
+    """Ids of matched NBA players who are out or doubtful for the game."""
+    rows = matched[
+        matched["status"].isin(MISSING_STATUSES)
+        & matched["player_id"].notna()
+        & matched["reason"].map(is_nba_roster)
+    ]
     return {int(player_id) for player_id in rows["player_id"]}
 
 

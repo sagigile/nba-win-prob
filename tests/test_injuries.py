@@ -150,9 +150,10 @@ def test_read_latest_report_returns_players_and_unsubmitted_teams():
 
 def test_out_and_doubtful_matched_players_are_the_missing_ids():
     matched = pd.DataFrame([
-        {"player": "A, B", "status": "Out", "player_id": 1.0},
-        {"player": "C, D", "status": "Questionable", "player_id": 2.0},
-        {"player": "E, F", "status": "Doubtful", "player_id": 3.0},
-        {"player": "G, H", "status": "Out", "player_id": None},
+        {"player": "A, B", "status": "Out", "player_id": 1.0, "reason": "Injury"},
+        {"player": "C, D", "status": "Questionable", "player_id": 2.0, "reason": "Injury"},
+        {"player": "E, F", "status": "Doubtful", "player_id": 3.0, "reason": "Injury"},
+        {"player": "G, H", "status": "Out", "player_id": None, "reason": "Injury"},
+        {"player": "I, J", "status": "Out", "player_id": 4.0, "reason": "G League - Two-Way"},
     ])
     assert out_player_ids(matched) == {1, 3}

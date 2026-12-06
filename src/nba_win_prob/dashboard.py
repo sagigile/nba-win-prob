@@ -4,11 +4,14 @@ from pathlib import Path
 
 import pandas as pd
 
+from nba_win_prob.dashboard_data import missing_players_by_abbr
 from nba_win_prob.metrics import accuracy, brier, log_loss
 from nba_win_prob.predict import OUT_FILE
 
 ROOT = Path(__file__).resolve().parents[2]
 DASHBOARD_FILE = ROOT / "outputs" / "dashboard.html"
+AVAIL_FILE = ROOT / "outputs" / "predictions_avail.csv"
+INJURIES_FILE = ROOT / "outputs" / "injuries.csv"
 
 CSS = """
 :root {
@@ -37,6 +40,8 @@ h3.day { font-size: 17px; font-weight: 500; color: var(--muted); margin: 32px 0 
 .side.home .pct { color: var(--home); font-weight: 700; }
 .bar { height: 6px; background: var(--away); position: relative; overflow: hidden; }
 .bar span { position: absolute; inset: 0 0 0 auto; width: var(--w); background: var(--home); }
+.extra { font-size: 13px; color: var(--muted); margin: -10px 0 18px; }
+.extra p { margin: 2px 0; }
 .stats { display: flex; gap: 48px; flex-wrap: wrap; margin: 0 0 32px; }
 .stat b { display: block; font-family: "Frank Ruhl Libre", serif; font-size: 44px; font-weight: 500;
   line-height: 1.1; font-variant-numeric: tabular-nums; }
@@ -80,7 +85,18 @@ def _e(value) -> str:
     return html.escape(str(value))
 
 
-def _upcoming_html(upcoming: pd.DataFrame) -> str:
+def _extra_html(game_id: str, avail_by_id: dict, missing: dict, home: str, away: str) -> str:
+    lines = []
+    if game_id in avail_by_id:
+        lines.append(f"<p>עם כוח זמין ופציעות: {round(avail_by_id[game_id] * 100)}% לבית</p>")
+    for abbr in (home, away):
+        names = missing.get(abbr, [])
+        if names:
+            lines.append(f"<p>חסרים {_e(abbr)}: {_e(', '.join(names))}</p>")
+    return f'<div class="extra">{"".join(lines)}</div>' if lines else ""
+
+
+def _upcoming_html(upcoming: pd.DataFrame, avail_by_id: dict, missing: dict) -> str:
     if upcoming.empty:
         return '<p class="empty">אין משחקים מתוכננים. הרץ את התחזית לפני המשחקים.</p>'
     parts = []
@@ -89,6 +105,7 @@ def _upcoming_html(upcoming: pd.DataFrame) -> str:
         for g in games.itertuples():
             home_pct = round(float(g.home_win_prob) * 100)
             away_pct = 100 - home_pct
+            extra = _extra_html(str(g.game_id), avail_by_id, missing, g.home_team, g.away_team)
             rows.append(f"""
       <div class="game">
         <div class="side home">
@@ -102,7 +119,7 @@ def _upcoming_html(upcoming: pd.DataFrame) -> str:
           <span class="pct">{away_pct}%</span>
           <span class="team">{_e(g.away_team)}<small>חוץ</small></span>
         </div>
-      </div>""")
+      </div>{extra}""")
         parts.append(f'<h3 class="day">{_e(day)}</h3>' + "".join(rows))
     return "".join(parts)
 
@@ -143,9 +160,14 @@ def _track_html(done: pd.DataFrame) -> str:
     </table>"""
 
 
-def render_dashboard(preds: pd.DataFrame, generated_at: str) -> str:
+def render_dashboard(preds: pd.DataFrame, generated_at: str, avail: pd.DataFrame | None = None,
+                     missing: dict | None = None) -> str:
     upcoming = preds[preds["actual_home_win"].isna()]
     done = preds[preds["actual_home_win"].notna()]
+    avail_by_id = {} if avail is None or avail.empty else {
+        str(gid): float(p) for gid, p in zip(avail["game_id"], avail["home_win_prob"])
+    }
+    missing = missing or {}
     return f"""<!doctype html>
 <html lang="he" dir="rtl">
 <head>
@@ -165,7 +187,7 @@ def render_dashboard(preds: pd.DataFrame, generated_at: str) -> str:
 
   <section>
     <h2>משחקים קרובים</h2>
-    {_upcoming_html(upcoming)}
+    {_upcoming_html(upcoming, avail_by_id, missing)}
   </section>
 
   <section>
@@ -180,9 +202,10 @@ def render_dashboard(preds: pd.DataFrame, generated_at: str) -> str:
 </html>"""
 
 
-def write_dashboard(preds: pd.DataFrame, path: Path = DASHBOARD_FILE, generated_at: str = "") -> Path:
+def write_dashboard(preds: pd.DataFrame, path: Path = DASHBOARD_FILE, generated_at: str = "",
+                    avail: pd.DataFrame | None = None, missing: dict | None = None) -> Path:
     path.parent.mkdir(exist_ok=True)
-    path.write_text(render_dashboard(preds, generated_at), encoding="utf-8")
+    path.write_text(render_dashboard(preds, generated_at, avail=avail, missing=missing), encoding="utf-8")
     return path
 
 
@@ -191,7 +214,14 @@ def main():
         print("no predictions yet")
         return
     preds = pd.read_csv(OUT_FILE, dtype={"game_id": str})
-    path = write_dashboard(preds, generated_at=datetime.now().strftime("%Y-%m-%d %H:%M"))
+    avail = pd.read_csv(AVAIL_FILE, dtype={"game_id": str}) if AVAIL_FILE.exists() else None
+    missing = None
+    if INJURIES_FILE.exists():
+        injuries = pd.read_csv(INJURIES_FILE, dtype=str)
+        latest = injuries[injuries["fetched_at"] == injuries["fetched_at"].max()]
+        missing = missing_players_by_abbr(latest)
+    path = write_dashboard(preds, generated_at=datetime.now().strftime("%Y-%m-%d %H:%M"),
+                           avail=avail, missing=missing)
     print(f"dashboard written to {path}")
 
 
