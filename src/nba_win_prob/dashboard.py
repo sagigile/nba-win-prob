@@ -13,6 +13,9 @@ DASHBOARD_FILE = ROOT / "outputs" / "dashboard.html"
 AVAIL_FILE = ROOT / "outputs" / "predictions_avail.csv"
 INJURIES_FILE = ROOT / "outputs" / "injuries.csv"
 
+MIN_GAMES = 60
+MIN_LOG_LOSS_DIFF = 0.01
+
 CSS = """
 :root {
   color-scheme: dark;
@@ -54,6 +57,7 @@ td { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .hit { color: var(--hit); }
 .miss { color: var(--miss); }
 .empty { color: var(--muted); }
+.verdict { margin: 20px 0 0; font-size: 15px; }
 footer { margin-top: 72px; color: var(--muted); font-size: 13px; }
 @media (max-width: 560px) {
   h1 { font-size: 38px; }
@@ -83,6 +87,14 @@ def summarize(preds: pd.DataFrame) -> dict:
 
 def _e(value) -> str:
     return html.escape(str(value))
+
+
+def _pct(value) -> str:
+    return "—" if value is None else f"{value * 100:.1f}%"
+
+
+def _num(value) -> str:
+    return "—" if value is None else f"{value:.3f}"
 
 
 def _extra_html(game_id: str, avail_by_id: dict, missing: dict, home: str, away: str) -> str:
@@ -160,6 +172,51 @@ def _track_html(done: pd.DataFrame) -> str:
     </table>"""
 
 
+def _common_summaries(preds: pd.DataFrame, avail: pd.DataFrame) -> tuple[dict, dict]:
+    """Both models' summaries over the same finished games only, so the comparison is fair."""
+    base_done = preds[preds["actual_home_win"].notna()]
+    avail_done = avail[avail["actual_home_win"].notna()]
+    common = set(base_done["game_id"]) & set(avail_done["game_id"])
+    return (
+        summarize(base_done[base_done["game_id"].isin(common)]),
+        summarize(avail_done[avail_done["game_id"].isin(common)]),
+    )
+
+
+def _verdict(base: dict, with_avail: dict) -> str:
+    if base["n"] < MIN_GAMES:
+        return f"עדיין מוקדם להחלטה: יש {base['n']} משחקים משותפים, צריך לפחות {MIN_GAMES}."
+    diff = base["log_loss"] - with_avail["log_loss"]
+    if diff >= MIN_LOG_LOSS_DIFF:
+        return "המודל עם פציעות טוב יותר: log loss נמוך יותר בהפרש משמעותי."
+    if diff <= -MIN_LOG_LOSS_DIFF:
+        return "המודל הבסיסי טוב יותר: log loss נמוך יותר בהפרש משמעותי."
+    return "אין הבדל משמעותי. נשארים עם המודל הבסיסי, כי הוא פשוט יותר."
+
+
+def _compare_html(preds: pd.DataFrame, avail: pd.DataFrame | None) -> str:
+    if avail is None or avail.empty or "actual_home_win" not in avail.columns:
+        return '<p class="empty">עוד אין תחזיות של המודל עם פציעות.</p>'
+    base, with_avail = _common_summaries(preds, avail)
+    if base["n"] == 0:
+        return '<p class="empty">עוד אין משחקים שהסתיימו בשני המודלים.</p>'
+    rows = [
+        ("משחקים משותפים", str(base["n"]), str(with_avail["n"])),
+        ("דיוק", _pct(base["accuracy"]), _pct(with_avail["accuracy"])),
+        ("Log loss", _num(base["log_loss"]), _num(with_avail["log_loss"])),
+        ("Brier", _num(base["brier"]), _num(with_avail["brier"])),
+    ]
+    body = "".join(
+        f'<tr><td>{_e(label)}</td><td class="num">{b}</td><td class="num">{a}</td></tr>'
+        for label, b, a in rows
+    )
+    return f"""<table>
+      <thead><tr><th>מדד</th><th class="num">בסיסי</th><th class="num">עם פציעות</th></tr></thead>
+      <tbody>{body}</tbody>
+    </table>
+    <p class="verdict">{_e(_verdict(base, with_avail))}</p>"""
+
+
 def render_dashboard(preds: pd.DataFrame, generated_at: str, avail: pd.DataFrame | None = None,
                      missing: dict | None = None) -> str:
     upcoming = preds[preds["actual_home_win"].isna()]
@@ -188,6 +245,11 @@ def render_dashboard(preds: pd.DataFrame, generated_at: str, avail: pd.DataFrame
   <section>
     <h2>משחקים קרובים</h2>
     {_upcoming_html(upcoming, avail_by_id, missing)}
+  </section>
+
+  <section>
+    <h2>השוואת המודלים</h2>
+    {_compare_html(preds, avail)}
   </section>
 
   <section>
