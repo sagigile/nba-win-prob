@@ -1,107 +1,76 @@
-# NBA Pregame Win-Probability Model
+# NBA Pregame Win Probability
 
-Estimates the probability that the home team wins an NBA game before tip-off, using only information available before that game. The model is also run day to day: it predicts upcoming games, stores each prediction before tip-off, scores it once the game finishes, and shows the results in a dashboard.
+A logistic-regression model that estimates the probability that the home team wins an NBA game, before tip-off. It runs daily, saves every prediction before the game starts, scores it after the game, and shows the results on a static dashboard.
 
-## Final result (2024-25, evaluated once)
+The point of the project is to measure honestly whether the model beats simple baselines on games it has never seen, and to keep that measurement running on live games.
 
-Trained on 2015-16 to 2023-24. Features were chosen on 2023-24 (validation season). 2024-25 was used once for the final score.
+## What it does
 
-| Model | Accuracy | Log loss | Brier |
-|---|---|---|---|
-| Logistic regression (final) | 63.9% | 0.619 | 0.216 |
-| Baseline: pick the team with better recent form | 64.1% | – | – |
-| Baseline: always pick the home team | 54.0% | – | – |
+- **Daily run.** Each day it predicts the games not yet played, saves the probabilities, fills in the results of finished games, and rebuilds an HTML dashboard.
+- **Three models, compared on the same games:**
+  1. *Base:* logistic regression on recent form.
+  2. *With availability:* the same model plus a roster-strength feature that uses injury reports.
+  3. *Margin model:* a linear regression that predicts the final margin and total points, which gives an expected score for each team.
+- **Dashboard.** Upcoming games with probabilities, expected scores and missing players; a comparison table of the models; and a track record of finished games with predicted and actual scores.
 
-For reference, a 50/50 guess has log loss 0.693 and Brier score 0.25.
+## Data
 
-**How to read this:**
-- On accuracy, the model matches the simple recent-form baseline on this season. The 0.1-point gap is noise, so the model does not beat that baseline on accuracy here.
-- The probabilities carry real information: log loss and Brier score are better than 50/50 guessing, and the calibration plot follows the diagonal across most of the range.
-
-**Development history.** The first version scored 65.6% on 2024-25, using a different feature set and a different set of games (788 games dropped, versus 1,695 in the final version). That number is not the final result. 2024-25 was evaluated during development before features were chosen on 2023-24, so only the final run should be treated as the test result.
-
-## Experiments on the validation season (2023-24)
-
-| Variant | Accuracy | Log loss | Brier |
-|---|---|---|---|
-| Base (win %, point differential, rest days) | 63.4% | 0.631 | 0.221 |
-| Base + venue form (chosen) | 64.1% | 0.619 | 0.215 |
-| Base + venue form + opponent strength | 64.2% | 0.618 | 0.215 |
-
-Opponent strength barely changed the results, so it was left out for simplicity.
-
-## Calibration
-
-![Calibration plot](outputs/calibration.png)
-
-Predicted probabilities track actual home-win rates across most of the range. The top bin (predicted ~92%) reached 100% actual, but it contains few games, so that point is noisy.
+- Team game logs and player game logs for the 2015-16 to 2025-26 seasons, from the `nba_api` package (NBA stats endpoints).
+- Official NBA injury report PDFs, downloaded on each run and kept as snapshots.
 
 ## Method
 
-- **Data:** NBA regular-season game logs via `nba_api`, cached locally after the first download. The current season is fetched fresh on each daily run.
-- **Features**, computed for each game from earlier games in the same season only:
-  - rolling 10-game win percentage
-  - rolling 10-game point differential
-  - rest days
-  - rolling 10-game win percentage at the same venue (home games for the home team, away games for the away team)
-- Each feature enters the model as the home team's value minus the away team's value.
-- **Leakage protection:** every rolling statistic is shifted by one game, so a game never sees its own result. Statistics reset at the start of each season. Train and test are split by season, not at random.
-- **Model:** `StandardScaler` followed by `LogisticRegression`, in one scikit-learn pipeline, so scaling is fit on training data only.
+**Features.** Every feature for a game is computed only from games that were played before it. Rolling statistics use the last 10 games of the same team and season, with `shift(1)` so a game never sees its own result, and at least 5 games of history.
 
-## Daily use: predictions, scoring and dashboard
+- `win_pct_last10`, `point_diff_last10`, `rest_days`, `venue_win_pct_last10` (home or away form).
+- `pts_for_last10`, `pts_against_last10` (used by the margin model).
+- For the availability model: `available_strength`, which sums each player's shrunken plus-minus per 48 minutes weighted by expected minutes. Players listed as Out or Doubtful are removed. Missing minutes count at a replacement value.
 
-The same model is used to predict upcoming games, store each prediction before tip-off, and score it once the game finishes.
+Each game is represented by the home team's features minus the away team's features.
 
-### Daily run
+**Models.**
+- Logistic regression (scikit-learn, standardized inputs, L2 with C=1).
+- Linear regression for the final margin and for total points, with a normal distribution around the predicted margin to turn it into a win probability for comparison.
 
-```powershell
-.\run_nba.ps1
-```
+**Validation.** Features were chosen on 2022-23 and 2023-24 only. The 2024-25 season was used once as a final test at the start of the project and is not used for any decision since.
 
-The script does four things:
+## Results
 
-1. `python -m nba_win_prob.predict` predicts the games of the current NBA date (US Eastern time) and appends them to `outputs/predictions.csv`. A game that is already saved is never overwritten, so the probability stored before the game is the one that gets scored.
-2. `python -m nba_win_prob.score` fills in the actual result of every saved game that has finished, and writes `outputs/live_calibration.png`.
-3. `python -m nba_win_prob.dashboard` builds `outputs/dashboard.html`. Open it by double-clicking: it shows the upcoming games with their home-win probability, and the track record of finished games.
-4. Commits the changes to git with the message `daily run yyyy-MM-dd`, if anything changed.
+Validation on finished seasons. Each row is a fixed feature set, trained only on earlier seasons.
 
-### Files
+| Season | Model | Accuracy | Log loss |
+|---|---|---|---|
+| 2022-23 | Record baseline | 57.3% | — |
+| 2022-23 | Recent form only | 60.1% | 0.660 |
+| 2022-23 | + venue form (chosen) | 61.3% | 0.652 |
+| 2023-24 | Record baseline | 62.1% | — |
+| 2023-24 | Recent form only | 63.4% | 0.631 |
+| 2023-24 | + venue form (chosen) | 64.1% | 0.619 |
 
-| File | Contents |
-|------|----------|
-| `outputs/predictions.csv` | One row per predicted game: prediction time (UTC), game date, game id, teams, home-win probability, actual home win (empty until the game finishes) |
-| `outputs/live_calibration.png` | Calibration of the saved predictions, for finished games |
-| `outputs/dashboard.html` | Static page for the browser, generated by Python |
+- **Venue form helps in both seasons.** It is the only extra feature kept.
+- **Opponent strength was tested and dropped.** It added less than 0.001 log loss in both seasons.
+- **The margin model predicts points better, but not win probability.** Average margin error was 10.4 points against 11.0 for always predicting the average (2022-23), and 11.4 against 12.7 (2023-24). Its log loss was slightly worse than the logistic model's (0.652 vs 0.652 in 2022-23; 0.621 vs 0.619 in 2023-24). Win probability therefore still comes from the logistic model.
+- **Availability adds very little.** Its effect on validation seasons was marginal and not statistically meaningful.
 
-### Live results
-
-The track record starts at the first daily run and grows over time. The 2024-25 result above is a one-time test on past data. Live accuracy will be reported here once enough games have finished for the numbers to mean something (about 200 games is the target).
-
-### Known limitations of the live setup
-
-- Early-season games are skipped when a team has fewer than five games of history in the current season, since the rolling features need them. Earlier seasons are not used for these games, by design.
-- The probability is the model's output at prediction time. It does not use lineup, injury, or roster news, so a late change to a starting lineup is not reflected.
+**Live tracking.** The live comparison runs on every daily prediction from the current season. As of this writing it covers 16 finished games, which is far too few to conclude anything. The decision rule is set in advance: models are compared on games where they pick different winners, and no decision is made before 30 such games.
 
 ## Limitations
 
-- **Team-level only.** The model does not know about injuries, lineup changes, or roster changes during a season.
-- **Not a betting tool.** Bookmaker odds already reflect this kind of information. The model has not been compared against market odds.
-- **Early-season games are dropped** until each team has enough earlier games to compute its statistics (1,695 games in the final run).
-- **One test season.** Results may differ in other seasons.
+- **Small margins.** Differences between models are around a percentage point, which is within the noise of a single season. Sample sizes are the main constraint.
+- **No betting market.** The models are not compared with bookmaker odds, which are usually the strongest benchmark for this problem.
+- **Untuned parameters.** The replacement value (-1 points per 48 minutes) and the shrinkage constant (480 minutes) for player values were chosen by hand and have not been tuned.
+- **Injury data.** Injury reports are scraped from official PDFs; the parser has been checked on the cases encountered so far, not on every format the league may publish.
+- **Only pregame.** The model does not use in-game information.
 
-## Run it
+## Running it
 
-Install the dependencies once:
+Requirements: Python 3.10+ and the packages in `requirements.txt`.
 
 ```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-```
-
-Run the final evaluation (reproduces the table above):
-
-```powershell
 $env:PYTHONPATH="src"
-python -m nba_win_prob.run
 ```
 
 Run the tests:
@@ -110,32 +79,37 @@ Run the tests:
 pytest -v
 ```
 
-All tests should pass (39 at the time of writing).
+Run the daily pipeline (or schedule `run_nba.ps1`):
 
-## Project structure
-
-```
-src/nba_win_prob/
-  fetch.py       download and cache game results
-  clean.py       drop unfinished games and duplicates, add the 'won' column
-  features.py    rolling, venue, and opponent-strength features (no leakage)
-  matchups.py    one row per game: home minus away
-  metrics.py     accuracy, log loss, Brier score, baselines
-  train.py       split by season, train the model, evaluate
-  report.py      calibration plot
-  experiment.py  compare feature variants on the validation season
-  run.py         final pipeline, run once on the test season
-  upcoming.py    placeholder rows for games that have not been played
-  predict.py     predict today's games and save them before tip-off
-  score.py       fill in actual results and report live accuracy
-  dashboard.py   build the HTML dashboard
-tests/           unit tests for each step
-run_nba.ps1     daily run: predict, score, dashboard, commit
-outputs/         predictions, calibration plots, dashboard
+```powershell
+.\run_nba.ps1
 ```
 
-## Roadmap
+Or step by step:
 
-- **Track live accuracy** over a full season, once enough games have been scored.
-- **Roster-aware and injury-aware features** (version 2), since team-level form misses lineup changes.
-- **Better early-season handling**, so the first games of each season are not dropped.
+```powershell
+python -m nba_win_prob.predict
+python -m nba_win_prob.predict_avail
+python -m nba_win_prob.predict_margin
+python -m nba_win_prob.score
+python -m nba_win_prob.score_avail
+python -m nba_win_prob.score_margin
+python -m nba_win_prob.dashboard
+```
+
+To reproduce the validation experiments:
+
+```powershell
+python -m nba_win_prob.experiment
+python -m nba_win_prob.experiment_margin
+```
+
+## Project layout
+
+- `src/nba_win_prob/fetch.py`, `player_fetch.py`: download and cache the data.
+- `clean.py`, `features.py`, `points.py`, `matchups.py`: build the per-game features without leakage.
+- `train.py`, `margin_model.py`, `availability.py`, `injuries.py`: the models and the injury logic.
+- `predict*.py`, `score*.py`: the daily prediction and scoring.
+- `dashboard.py`, `dashboard_data.py`: the HTML dashboard.
+- `experiment*.py`: the validation experiments.
+- `tests/`: unit tests.
