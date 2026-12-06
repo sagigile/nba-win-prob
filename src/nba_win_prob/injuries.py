@@ -1,5 +1,6 @@
 import io
 import re
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 
@@ -18,6 +19,7 @@ TEAMS = [
     "Utah Jazz", "Washington Wizards",
 ]
 STATUSES = "Out|Questionable|Doubtful|Probable|Available"
+MISSING_STATUSES = ["Out", "Doubtful"]
 PLAYER = re.compile(
     rf"(?P<last>[A-Za-z'.\-]+)(?P<suffix> (?:II|III|IV|Jr\.|Sr\.))?, "
     rf"(?P<first>[A-Za-z'.\-]+) (?P<status>{STATUSES})\b"
@@ -63,6 +65,34 @@ def parse_injury_lines(text: str) -> list[dict]:
             "reason": " ".join(reason.split()),
         })
     return rows
+
+
+def injury_name_to_full(name: str) -> str:
+    """'Holmes II, DaRon' becomes 'DaRon Holmes II'."""
+    last, first = name.split(", ", 1)
+    return f"{first} {last}"
+
+
+def _name_key(name: str) -> str:
+    """Lowercase, no accents, no periods, single spaces: so names match across sources."""
+    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    return " ".join(plain.lower().replace(".", "").split())
+
+
+def match_injured_players(players: pd.DataFrame, player_games: pd.DataFrame) -> pd.DataFrame:
+    """Add player_id to each report row, by matching the name to the player game logs. Unmatched rows get None."""
+    lookup = {}
+    for player_id, name in zip(player_games["player_id"], player_games["player_name"]):
+        lookup.setdefault(_name_key(name), int(player_id))
+    out = players.copy()
+    out["player_id"] = [lookup.get(_name_key(injury_name_to_full(name))) for name in out["player"]]
+    return out
+
+
+def out_player_ids(matched: pd.DataFrame) -> set[int]:
+    """Ids of matched players who are out or doubtful for the game."""
+    rows = matched[matched["status"].isin(MISSING_STATUSES) & matched["player_id"].notna()]
+    return {int(player_id) for player_id in rows["player_id"]}
 
 
 def _report_datetime(url: str) -> datetime:

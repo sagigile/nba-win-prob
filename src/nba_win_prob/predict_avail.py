@@ -4,10 +4,13 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+import requests
 
+from nba_win_prob.upcoming import make_upcoming_rows
 from nba_win_prob.availability import add_available_strength
 from nba_win_prob.clean import clean_team_games
 from nba_win_prob.features import add_rolling_features, add_venue_form
+from nba_win_prob.injuries import match_injured_players, out_player_ids, read_latest_report
 from nba_win_prob.matchups import build_matchups
 from nba_win_prob.player_fetch import download_player_games, fetch_player_games
 from nba_win_prob.predict import (
@@ -15,12 +18,16 @@ from nba_win_prob.predict import (
     fetch_schedule, load_history,
 )
 from nba_win_prob.train import train_model
-from nba_win_prob.upcoming import make_upcoming_rows
 
 log = logging.getLogger(__name__)
 OUT_FILE = ROOT / "outputs" / "predictions_avail.csv"
 AVAIL_COLS = FEATURE_COLS + ["diff_available_strength"]
 REPLACEMENT_VALUE = -1  # a bench player's value, in points per 48 minutes (a guess, not tuned)
+HEADERS = {"User-Agent": "Mozilla/5.0"}
+
+
+def _get(url: str):
+    return requests.get(url, timeout=30, headers=HEADERS)
 
 
 def load_player_history() -> pd.DataFrame:
@@ -42,13 +49,20 @@ def predict_day_avail(date: str) -> pd.DataFrame:
     combined = pd.concat([history, make_upcoming_rows(to_predict)], ignore_index=True)
     featured = add_venue_form(add_rolling_features(combined))
     matchups = build_matchups(featured, features=FEATURES)
-    matchups = add_available_strength(matchups, load_player_history(), REPLACEMENT_VALUE)
+
+    player_games = load_player_history()
+    matchups = add_available_strength(matchups, player_games, REPLACEMENT_VALUE)
 
     train = matchups[matchups["home_win"].notna()]
-    pred = matchups[matchups["home_win"].isna()]
+    pred = matchups[matchups["home_win"].isna()].copy()
     if pred.empty:
         log.info("no games on %s had enough history to predict", date)
         return pd.DataFrame()
+
+    players, _ = read_latest_report(_get)
+    out_ids = out_player_ids(match_injured_players(players, player_games))
+    log.info("%d players out or doubtful in the latest report", len(out_ids))
+    pred = add_available_strength(pred, player_games, REPLACEMENT_VALUE, out=out_ids)
 
     model = train_model(train, feature_cols=AVAIL_COLS)
     p = model.predict_proba(pred[AVAIL_COLS])[:, 1]
